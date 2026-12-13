@@ -50,6 +50,14 @@ const STATUS_TH = {
   cancelled: 'ยกเลิก',
 };
 
+const STATUS_EN = {
+  draft: 'Draft', pending_lead: 'Waiting for team lead', pending_manager: 'Waiting for manager',
+  approved: 'Approved', rejected: 'Rejected', ordered: 'Ordered', received: 'Received', cancelled: 'Cancelled',
+};
+
+/** "ไทย / English" status label for emails and the Statement sheet. */
+function stBi_(s) { return (STATUS_TH[s] || s) + ' / ' + (STATUS_EN[s] || s); }
+
 const DEFAULT_CONFIG = [
   ['COMPANY', 'MecTech', 'ชื่อทีม/บริษัท แสดงบนหัวแอป'],
   ['THRESHOLD', 5000, 'ยอดรวม (บาท) ตั้งแต่เท่านี้ขึ้นไป ต้องให้ผู้จัดการอนุมัติต่อจากหัวหน้าทีม'],
@@ -84,7 +92,7 @@ function api(action, payload, token) {
       case 'save': return ok_(saveRequest_(user, payload));
       case 'act': return ok_(act_(user, payload));
       case 'exportXlsx':
-        if (!canSeeAll_(user)) throw new Error('ไม่มีสิทธิ์ดาวน์โหลด');
+        if (!canSeeAll_(user)) throw new Error('ไม่มีสิทธิ์ดาวน์โหลด / Not allowed to download');
         return ok_(exportXlsx_(true));
       case 'logout': CacheService.getScriptCache().remove('tok_' + token); return ok_(true);
       default: throw new Error('Unknown action: ' + action);
@@ -170,7 +178,7 @@ function findOrCreateFolder_(parent, name) {
 
 function ss_() {
   const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (!id) throw new Error('ยังไม่ได้รัน setup() ใน Apps Script editor');
+  if (!id) throw new Error('ยังไม่ได้รัน setup() / Run setup() in the Apps Script editor first');
   return SpreadsheetApp.openById(id);
 }
 
@@ -257,7 +265,7 @@ function currentUser_(token) {
 
 function login_(email, pin) {
   const u = findUser_(email);
-  if (!u || !u.pin || String(pin) !== u.pin) throw new Error('อีเมลหรือ PIN ไม่ถูกต้อง');
+  if (!u || !u.pin || String(pin) !== u.pin) throw new Error('อีเมลหรือ PIN ไม่ถูกต้อง / Wrong email or PIN');
   const token = Utilities.getUuid();
   CacheService.getScriptCache().put('tok_' + token, u.email, 21600); // 6 hours
   return { token: token, user: publicUser_(u) };
@@ -315,13 +323,13 @@ function slimReq_(r) {
 function findReq_(prNo) {
   const sh = sheet_(SH.REQ);
   const r = readTable_(sh).filter(function (x) { return x.pr_no === prNo; })[0];
-  if (!r) throw new Error('ไม่พบใบขอซื้อ ' + prNo);
+  if (!r) throw new Error('ไม่พบใบขอซื้อ / PR not found: ' + prNo);
   return r;
 }
 
 function getRequest_(user, prNo) {
   const r = findReq_(prNo);
-  if (!canSeeAll_(user) && String(r.requester_email).toLowerCase() !== user.email) throw new Error('ไม่มีสิทธิ์ดูรายการนี้');
+  if (!canSeeAll_(user) && String(r.requester_email).toLowerCase() !== user.email) throw new Error('ไม่มีสิทธิ์ดูรายการนี้ / Not allowed to view this PR');
   const items = readTable_(sheet_(SH.ITEMS)).filter(function (i) { return i.pr_no === prNo; })
     .sort(function (a, b) { return a.line - b.line; });
   const log = readTable_(sheet_(SH.LOG)).filter(function (l) { return l.pr_no === prNo; });
@@ -365,8 +373,8 @@ function saveRequest_(user, p) {
       const qty = Number(i.qty) || 0, price = Number(i.unit_price) || 0;
       return { line: idx + 1, item: String(i.item).trim(), spec: i.spec || '', qty: qty, unit: i.unit || '', unit_price: price, amount: Math.round(qty * price * 100) / 100 };
     });
-    if (!items.length) throw new Error('กรุณาใส่รายการอย่างน้อย 1 รายการ');
-    if (!String(p.title || '').trim()) throw new Error('กรุณาใส่หัวข้อ');
+    if (!items.length) throw new Error('กรุณาใส่รายการอย่างน้อย 1 รายการ / Add at least one item');
+    if (!String(p.title || '').trim()) throw new Error('กรุณาใส่หัวข้อ / Please enter a title');
     const total = items.reduce(function (s, i) { return s + i.amount; }, 0);
 
     const reqSh = sheet_(SH.REQ);
@@ -375,8 +383,8 @@ function saveRequest_(user, p) {
       rec = findReq_(p.pr_no);
       rowNum = rec._row;
       fromStatus = rec.status;
-      if (String(rec.requester_email).toLowerCase() !== user.email) throw new Error('แก้ไขได้เฉพาะใบขอซื้อของตัวเอง');
-      if ([STATUS.DRAFT, STATUS.REJECTED].indexOf(rec.status) === -1) throw new Error('แก้ไขได้เฉพาะฉบับร่างหรือที่ถูกตีกลับ');
+      if (String(rec.requester_email).toLowerCase() !== user.email) throw new Error('แก้ไขได้เฉพาะใบขอซื้อของตัวเอง / You can only edit your own PRs');
+      if ([STATUS.DRAFT, STATUS.REJECTED].indexOf(rec.status) === -1) throw new Error('แก้ไขได้เฉพาะฉบับร่างหรือที่ถูกตีกลับ / Only drafts or rejected PRs can be edited');
     } else {
       rec = { pr_no: nextPrNo_(), created_at: now_(), requester_email: user.email, requester_name: user.name, status: STATUS.DRAFT, attachments: '[]' };
     }
@@ -426,7 +434,7 @@ function saveAttachment_(prNo, f) {
   const cfg = getConfig_();
   const folder = DriveApp.getFolderById(cfg.ATTACH_FOLDER_ID);
   const bytes = Utilities.base64Decode(f.data);
-  if (bytes.length > 8 * 1024 * 1024) throw new Error('ไฟล์ ' + f.name + ' ใหญ่เกิน 8MB');
+  if (bytes.length > 8 * 1024 * 1024) throw new Error('ไฟล์ใหญ่เกิน 8MB / File larger than 8MB: ' + f.name);
   const file = folder.createFile(Utilities.newBlob(bytes, f.mimeType || 'application/octet-stream', prNo + '_' + f.name));
   try {
     if (cfg.ATTACH_SHARING === 'link') file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
@@ -475,7 +483,7 @@ function act_(user, p) {
       const full = getRequest_(user, p.pr_no);
       return saveRequest_(user, { pr_no: p.pr_no, title: full.title, supplier: full.supplier, reason: full.reason, needed_by: full.needed_by, items: full.items, submit: true });
     }
-    if (allowed.indexOf(p.action) === -1) throw new Error('ไม่สามารถทำรายการนี้ได้ (สถานะ: ' + STATUS_TH[r.status] + ')');
+    if (allowed.indexOf(p.action) === -1) throw new Error('ไม่สามารถทำรายการนี้ได้ / Action not allowed (' + stBi_(r.status) + ')');
     const from = r.status;
     const cfg = getConfig_();
     let event = '', label = '';
@@ -497,7 +505,7 @@ function act_(user, p) {
       }
       label = 'อนุมัติ';
     } else if (p.action === 'reject') {
-      if (!String(p.note || '').trim()) throw new Error('กรุณาระบุเหตุผลที่ไม่อนุมัติ');
+      if (!String(p.note || '').trim()) throw new Error('กรุณาระบุเหตุผลที่ไม่อนุมัติ / Please give a reason for rejecting');
       r.status = STATUS.REJECTED; r.reject_reason = p.note; event = 'rejected'; label = 'ไม่อนุมัติ';
     } else if (p.action === 'order') {
       r.status = STATUS.ORDERED; r.po_no = p.po_no || ''; r.ordered_at = now_(); event = 'ordered'; label = 'สั่งซื้อ';
@@ -535,21 +543,22 @@ function notify_(r, event, note) {
     const role = r.status === STATUS.PENDING_MGR ? 'manager' : 'lead';
     to = users.filter(function (u) { return u.roles.indexOf(role) !== -1 && u.email !== String(r.requester_email).toLowerCase(); })
       .map(function (u) { return u.email; });
-    subject = '[' + APP_NAME + '] รออนุมัติ ' + r.pr_no + ' – ' + r.title + ' (' + money + ' บาท)';
-    body = r.requester_name + ' ขออนุมัติซื้อ <b>' + esc_(r.title) + '</b> ยอดรวม <b>' + money + ' บาท</b>';
+    subject = '[' + APP_NAME + '] รออนุมัติ / Approval needed ' + r.pr_no + ' – ' + r.title + ' (' + money + ' THB)';
+    body = esc_(r.requester_name) + ' ขออนุมัติซื้อ <b>' + esc_(r.title) + '</b> ยอดรวม <b>' + money + ' บาท</b>' +
+      '<br><span style="color:#667">' + esc_(r.requester_name) + ' requests approval for <b>' + esc_(r.title) + '</b>, total <b>' + money + ' THB</b></span>';
   } else if (event === 'approved' || event === 'rejected') {
     to = [r.requester_email];
-    subject = '[' + APP_NAME + '] ' + r.pr_no + ' ' + STATUS_TH[r.status];
-    body = 'ใบขอซื้อ <b>' + esc_(r.title) + '</b> ' + STATUS_TH[r.status] + (note ? '<br>หมายเหตุ: ' + esc_(note) : '');
+    subject = '[' + APP_NAME + '] ' + r.pr_no + ' ' + stBi_(r.status);
+    body = 'ใบขอซื้อ / PR <b>' + esc_(r.title) + '</b>: ' + stBi_(r.status) + (note ? '<br>หมายเหตุ / Note: ' + esc_(note) : '');
     if (event === 'approved') {
       const buyers = users.filter(function (u) { return u.roles.indexOf('purchasing') !== -1; }).map(function (u) { return u.email; });
       to = to.concat(buyers);
-      body += '<br>ฝ่ายจัดซื้อดำเนินการสั่งซื้อได้เลย';
+      body += '<br>ฝ่ายจัดซื้อดำเนินการสั่งซื้อได้เลย / Purchasing can now place the order';
     }
   } else if (event === 'ordered' || event === 'received') {
     to = [r.requester_email];
-    subject = '[' + APP_NAME + '] ' + r.pr_no + ' ' + STATUS_TH[r.status];
-    body = 'ใบขอซื้อ <b>' + esc_(r.title) + '</b> ' + STATUS_TH[r.status] + (r.po_no ? ' (PO: ' + esc_(r.po_no) + ')' : '');
+    subject = '[' + APP_NAME + '] ' + r.pr_no + ' ' + stBi_(r.status);
+    body = 'ใบขอซื้อ / PR <b>' + esc_(r.title) + '</b>: ' + stBi_(r.status) + (r.po_no ? ' (PO: ' + esc_(r.po_no) + ')' : '');
   }
   to = to.filter(function (x, i, arr) { return x && arr.indexOf(x) === i; });
   if (!to.length) return;
@@ -558,7 +567,7 @@ function notify_(r, event, note) {
       to: to.join(','),
       subject: subject,
       htmlBody: '<div style="font-family:sans-serif;font-size:14px">' + body +
-        (url ? '<p><a href="' + url + '" style="background:#2f5bea;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">เปิดแอป ' + APP_NAME + '</a></p>' : '') + '</div>',
+        (url ? '<p><a href="' + url + '" style="background:#2f5bea;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">เปิดแอป / Open ' + APP_NAME + '</a></p>' : '') + '</div>',
       name: APP_NAME,
     });
   } catch (e) { console.warn('mail failed', e); }
@@ -580,15 +589,17 @@ function rebuildReports_() {
   reqs.forEach(function (r) { byNo[r.pr_no] = r; });
 
   // Statement: one line per item
-  const head = ['เลขที่ PR', 'วันที่ขอ', 'ผู้ขอ', 'หัวข้อ', 'รายการ', 'รายละเอียด', 'จำนวน', 'หน่วย', 'ราคา/หน่วย', 'เป็นเงิน',
-    'ยอดรวม PR', 'ผู้ขาย', 'หัวหน้าทีมอนุมัติ', 'ผู้จัดการอนุมัติ', 'สถานะ', 'เลขที่ PO', 'วันที่สั่งซื้อ', 'วันที่รับของ'];
+  const head = ['เลขที่ PR / PR No.', 'วันที่ขอ / Date', 'ผู้ขอ / Requester', 'หัวข้อ / Title', 'รายการ / Item',
+    'รายละเอียด / Details', 'จำนวน / Qty', 'หน่วย / Unit', 'ราคา/หน่วย / Unit price', 'เป็นเงิน / Amount',
+    'ยอดรวม PR / PR total', 'ผู้ขาย / Supplier', 'หัวหน้าทีมอนุมัติ / Lead approver', 'ผู้จัดการอนุมัติ / Manager approver',
+    'สถานะ / Status', 'เลขที่ PO / PO No.', 'วันที่สั่งซื้อ / Ordered', 'วันที่รับของ / Received'];
   const rows = items.filter(function (i) { return byNo[i.pr_no] && byNo[i.pr_no].status !== STATUS.DRAFT; })
     .sort(function (a, b) { return a.pr_no === b.pr_no ? a.line - b.line : (a.pr_no < b.pr_no ? 1 : -1); })
     .map(function (i) {
       const r = byNo[i.pr_no];
       return [r.pr_no, String(r.created_at).slice(0, 10), r.requester_name, r.title, i.item, i.spec, Number(i.qty), i.unit,
         Number(i.unit_price), Number(i.amount), Number(r.total), r.supplier, nameOf(r.lead_email), nameOf(r.manager_email),
-        STATUS_TH[r.status] || r.status, r.po_no, String(r.ordered_at || '').slice(0, 10), String(r.received_at || '').slice(0, 10)];
+        stBi_(r.status), r.po_no, String(r.ordered_at || '').slice(0, 10), String(r.received_at || '').slice(0, 10)];
     });
   writeReport_(ss.getSheetByName(SH.STMT), head, rows, [7, 9, 10, 11]);
 
@@ -604,7 +615,8 @@ function rebuildReports_() {
     if (r.status === STATUS.REJECTED) o.rej++;
     if (String(r.status).indexOf('pending') === 0) o.pend++;
   });
-  const sHead = ['เดือน', 'จำนวน PR', 'อนุมัติ', 'ไม่อนุมัติ', 'รออนุมัติ', 'ยอดขอซื้อ (บาท)', 'ยอดอนุมัติ (บาท)', 'ยอดรับของแล้ว (บาท)'];
+  const sHead = ['เดือน / Month', 'จำนวน PR / PRs', 'อนุมัติ / Approved', 'ไม่อนุมัติ / Rejected', 'รออนุมัติ / Pending',
+    'ยอดขอซื้อ / Requested (THB)', 'ยอดอนุมัติ / Approved (THB)', 'ยอดรับของแล้ว / Received (THB)'];
   const sRows = Object.keys(months).sort().reverse().map(function (m) {
     const o = months[m];
     return [m, o.n, o.ok, o.rej, o.pend, o.req, o.appr, o.recv];
