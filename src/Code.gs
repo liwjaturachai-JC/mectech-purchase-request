@@ -62,6 +62,7 @@ const DEFAULT_CONFIG = [
   ['COMPANY', 'MecTech', 'ชื่อทีม/บริษัท แสดงบนหัวแอป'],
   ['THRESHOLD', 5000, 'ยอดรวม (บาท) ตั้งแต่เท่านี้ขึ้นไป ต้องให้ผู้จัดการอนุมัติต่อจากหัวหน้าทีม'],
   ['PR_PREFIX', 'PR', 'ตัวหน้าเลขที่ใบขอซื้อ เช่น PR-2612-0001'],
+  ['AUTO_REGISTER', 'TRUE', 'TRUE = คนในองค์กรที่เปิดแอปครั้งแรกจะถูกเพิ่มเป็น requester อัตโนมัติ / auto-add new users as requester'],
   ['NOTIFY_EMAIL', 'TRUE', 'TRUE = ส่งอีเมลแจ้งเตือน'],
   ['ATTACH_SHARING', 'link', 'การแชร์ไฟล์แนบ: link = ใครมีลิงก์ดูได้, domain = เฉพาะในองค์กร, private = เจ้าของเท่านั้น'],
   ['ATTACH_FOLDER_ID', '', 'สร้างอัตโนมัติตอน setup'],
@@ -206,6 +207,7 @@ function getConfig_() {
   readTable_(sheet_(SH.CONFIG)).forEach(function (r) { cfg[r.key] = r.value; });
   cfg.THRESHOLD = Number(cfg.THRESHOLD) || 5000;
   cfg.NOTIFY_EMAIL = String(cfg.NOTIFY_EMAIL).toUpperCase() === 'TRUE';
+  cfg.AUTO_REGISTER = String(cfg.AUTO_REGISTER === undefined ? 'TRUE' : cfg.AUTO_REGISTER).toUpperCase() !== 'FALSE';
   return cfg;
 }
 
@@ -256,11 +258,30 @@ function currentUser_(token) {
   let email = '';
   try { email = Session.getActiveUser().getEmail(); } catch (e) { /* ignore */ }
   let u = email ? findUser_(email) : null;
+  if (!u && email && getConfig_().AUTO_REGISTER) u = autoRegister_(email);
   if (!u && token) {
     const cached = CacheService.getScriptCache().get('tok_' + token);
     if (cached) u = findUser_(cached);
   }
   return u;
+}
+
+/**
+ * Anyone who can reach the web app (same Workspace domain) and isn't in Users yet is added
+ * as a requester, so the team can start right away. Admins can change roles in the Users tab.
+ * A user switched off (active = FALSE) is never re-added.
+ */
+function autoRegister_(email) {
+  email = String(email).trim().toLowerCase();
+  const sh = sheet_(SH.USERS);
+  const all = readTable_(sh).map(function (r) { return String(r.email).trim().toLowerCase(); });
+  if (all.indexOf(email) !== -1) return null; // exists but inactive
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    if (!findUser_(email)) sh.appendRow([email, email.split('@')[0], 'requester', '', 'TRUE']);
+  } finally { lock.releaseLock(); }
+  return findUser_(email);
 }
 
 function login_(email, pin) {
