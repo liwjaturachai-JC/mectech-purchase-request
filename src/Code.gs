@@ -21,7 +21,7 @@ const SH = {
 const HEADERS = {
   Requests: ['pr_no', 'created_at', 'requester_email', 'requester_name', 'title', 'supplier', 'reason',
     'needed_by', 'total', 'status', 'lead_email', 'lead_at', 'manager_email', 'manager_at',
-    'reject_reason', 'po_no', 'ordered_at', 'received_at', 'attachments', 'updated_at'],
+    'reject_reason', 'po_no', 'ordered_at', 'received_at', 'attachments', 'updated_at', 'payment_slips', 'paid_at'],
   Items: ['pr_no', 'line', 'item', 'spec', 'qty', 'unit', 'unit_price', 'amount'],
   Users: ['email', 'name', 'role', 'pin', 'active'],
   Log: ['time', 'pr_no', 'actor', 'action', 'from_status', 'to_status', 'note'],
@@ -93,6 +93,7 @@ function api(action, payload, token) {
       case 'get': return ok_(getRequest_(user, payload.pr_no));
       case 'save': return ok_(saveRequest_(user, payload));
       case 'act': return ok_(act_(user, payload));
+      case 'slip': return ok_(saveSlips_(user, payload));
       case 'member': return ok_(decideMember_(user, payload));
       case 'exportXlsx':
         if (!canSeeAll_(user)) throw new Error('ไม่มีสิทธิ์ดาวน์โหลด / Not allowed to download');
@@ -190,11 +191,11 @@ function sheet_(name) { return ss_().getSheetByName(name); }
 function readTable_(sh) {
   const values = sh.getDataRange().getValues();
   const head = values.shift() || [];
-  return values.filter(function (r) { return r.join('') !== ''; }).map(function (r, i) {
-    const o = { _row: i + 2 };
+  return values.map(function (r, i) {
+    const o = { _row: i + 2, _blank: r.join('') === '' };
     head.forEach(function (h, j) { o[h] = r[j] instanceof Date ? fmtDate_(r[j], true) : r[j]; });
     return o;
-  });
+  }).filter(function (o) { return !o._blank; });
 }
 
 function writeRow_(sh, rowNum, obj) {
@@ -443,6 +444,54 @@ function slimReq_(r) {
   };
 }
 
+function parseList_(v) {
+  try { const a = v ? JSON.parse(v) : []; return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+
+/** Add any header in HEADERS that an older sheet does not have yet (new columns go at the end). */
+function ensureCols_(name) {
+  const sh = sheet_(name);
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  HEADERS[name].forEach(function (h) {
+    if (head.indexOf(h) === -1) { head.push(h); sh.getRange(1, head.length).setValue(h); }
+  });
+}
+
+const SLIP_STATUSES = ['approved', 'ordered', 'received'];
+/** Payment slips can be added once a PR is approved, by purchasing/admin or the requester. */
+function canSlip_(u, r) {
+  if (SLIP_STATUSES.indexOf(r.status) === -1) return false;
+  return has_(u, 'purchasing') || String(r.requester_email).toLowerCase() === u.email;
+}
+
+function saveSlips_(user, p) {
+  ensureCols_(SH.REQ);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const r = findReq_(p.pr_no);
+    if (!canSlip_(user, r)) throw new Error('แนบสลิปได้หลังอนุมัติแล้วเท่านั้น โดยฝ่ายจัดซื้อหรือผู้ขอ / Slips can be added after approval by purchasing or the requester');
+    let slips = parseList_(r.payment_slips);
+    if (p.remove && p.remove.length) slips = slips.filter(function (x) { return p.remove.indexOf(x.id) === -1; });
+    const added = (p.files || []).map(function (f) {
+      const a = saveAttachment_(r.pr_no, { name: 'SLIP_' + f.name, mimeType: f.mimeType, data: f.data });
+      a.by = user.email; a.at = now_();
+      return a;
+    });
+    slips = slips.concat(added);
+    r.payment_slips = JSON.stringify(slips);
+    if (slips.length && !r.paid_at) r.paid_at = now_();
+    if (!slips.length) r.paid_at = '';
+    r.updated_at = now_();
+    writeRow_(sheet_(SH.REQ), r._row, r);
+    if (added.length) log_(r.pr_no, user.email, 'แนบสลิปโอนจ่าย', r.status, r.status, added.map(function (a) { return a.name; }).join(', '));
+    if (p.remove && p.remove.length) log_(r.pr_no, user.email, 'ลบสลิปโอนจ่าย', r.status, r.status, '');
+    return { pr_no: r.pr_no, payment_slips: slips };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function findReq_(prNo) {
   const sh = sheet_(SH.REQ);
   const r = readTable_(sh).filter(function (x) { return x.pr_no === prNo; })[0];
@@ -464,6 +513,7 @@ function getRequest_(user, prNo) {
     manager_email: r.manager_email, manager_at: String(r.manager_at || ''),
     reject_reason: r.reject_reason, po_no: r.po_no, ordered_at: String(r.ordered_at || ''),
     received_at: String(r.received_at || ''), attachments: attachments,
+    payment_slips: parseList_(r.payment_slips), paid_at: String(r.paid_at || ''), canSlip: canSlip_(user, r),
     items: items.map(function (i) {
       return { item: i.item, spec: i.spec, qty: Number(i.qty), unit: i.unit, unit_price: Number(i.unit_price), amount: Number(i.amount) };
     }),

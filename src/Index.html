@@ -111,6 +111,7 @@
   @keyframes s{to{transform:rotate(360deg)}}
   .empty{text-align:center;color:var(--muted);padding:34px 10px}
   .hide{display:none!important}
+  .slipbox{margin-top:14px;padding:14px;border-radius:16px;border:1.5px dashed var(--brand2);background:var(--soft)}
   .att a{display:inline-flex;align-items:center;gap:4px;margin:6px 8px 0 0;font-size:13px;padding:6px 10px;border-radius:10px;background:var(--soft);text-decoration:none;color:var(--brand);font-weight:600}
 </style>
 <svg width="0" height="0" style="position:absolute">
@@ -248,7 +249,9 @@ const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'ho
 const $ = id => document.getElementById(id);
 const I18N = {
   th: {
-    team: 'สมาชิกในทีม', manage: 'จัดการ', hide: 'ซ่อน', you: 'คุณ', removeMember: 'ลบ', confirmRemove: 'ลบสมาชิก', memberRemoved: 'ลบสมาชิกแล้ว (ประวัติใบขอซื้อยังอยู่)', saved: 'บันทึกแล้ว',
+    slipTitle: 'สลิปการโอนจ่าย', noSlip: 'ยังไม่มีสลิป', slipAdd: 'แนบรูปสลิป / PDF', slipUpload: 'อัปโหลดสลิป', slipPick: 'กรุณาเลือกไฟล์สลิปก่อน',
+    slipSaved: 'บันทึกสลิปแล้ว', slipRemoved: 'ลบสลิปแล้ว', slipConfirmDel: 'กด × อีกครั้งเพื่อลบสลิป', paidAt: 'จ่ายเมื่อ',
+    team: 'สมาชิกในทีม', manage: 'จัดการ', hide: 'ซ่อน', you: 'คุณ', removeMember: 'ลบ', confirmRemove: 'ลบสมาชิก', tapAgain: 'กด "ลบ" อีกครั้งเพื่อยืนยัน', memberRemoved: 'ลบสมาชิกแล้ว (ประวัติใบขอซื้อยังอยู่)', saved: 'บันทึกแล้ว',
     newMembers: 'สมาชิกใหม่รออนุมัติ', roleLbl: 'ตำแหน่ง', memberOk: 'อนุมัติสมาชิกแล้ว ระบบส่งอีเมลแจ้งให้แล้ว', memberNo: 'ปฏิเสธสมาชิกแล้ว',
     role_requester: 'ผู้ขอซื้อ', role_lead: 'หัวหน้า (อนุมัติ)', role_manager: 'ผู้จัดการ (อนุมัติยอดสูง)', role_purchasing: 'ฝ่ายจัดซื้อ', role_admin: 'แอดมิน',
     noAccount: 'ยังไม่มีบัญชี?', signUp: 'สมัครสมาชิก', fullName: 'ชื่อ-นามสกุล', pinNew: 'ตั้ง PIN (ตัวเลข 4-6 หลัก)', pinAgain: 'ยืนยัน PIN อีกครั้ง',
@@ -279,7 +282,9 @@ const I18N = {
     st_rejected: 'ไม่อนุมัติ', st_ordered: 'สั่งซื้อแล้ว', st_received: 'รับของแล้ว', st_cancelled: 'ยกเลิก',
   },
   en: {
-    team: 'Team members', manage: 'Manage', hide: 'Hide', you: 'you', removeMember: 'Remove', confirmRemove: 'Remove member', memberRemoved: 'Member removed (their PR history is kept)', saved: 'Saved',
+    slipTitle: 'Payment slip', noSlip: 'No slip yet', slipAdd: 'Attach slip photo / PDF', slipUpload: 'Upload slip', slipPick: 'Please choose a slip file first',
+    slipSaved: 'Slip saved', slipRemoved: 'Slip removed', slipConfirmDel: 'Tap × again to remove the slip', paidAt: 'Paid at',
+    team: 'Team members', manage: 'Manage', hide: 'Hide', you: 'you', removeMember: 'Remove', confirmRemove: 'Remove member', tapAgain: 'Tap "Remove" again to confirm', memberRemoved: 'Member removed (their PR history is kept)', saved: 'Saved',
     newMembers: 'New members waiting', roleLbl: 'Role', memberOk: 'Member approved and notified by email', memberNo: 'Member rejected',
     role_requester: 'Requester', role_lead: 'Team lead (approver)', role_manager: 'Manager (high amounts)', role_purchasing: 'Purchasing', role_admin: 'Admin',
     noAccount: 'No account yet?', signUp: 'Sign up', fullName: 'Full name', pinNew: 'Choose a PIN (4-6 digits)', pinAgain: 'Confirm PIN',
@@ -360,9 +365,13 @@ async function doRegister() {
   toggleReg(false); toast(t('regDone'));
 }
 
+let _rmArmed = '';
 async function teamAct(i, decision) {
   const u = S.data.members[i];
-  if (decision === 'remove' && !confirm(t('confirmRemove') + ' ' + u.name + '?')) return;
+  if (decision === 'remove') {
+    if (_rmArmed !== u.email) { _rmArmed = u.email; return toast(t('confirmRemove') + ' ' + u.name + '? ' + t('tapAgain')); }
+    _rmArmed = '';
+  }
   await call('member', { email: u.email, decision, role: $('trole' + i).value });
   toast(decision === 'remove' ? t('memberRemoved') : t('saved'));
   await load();
@@ -547,6 +556,15 @@ async function openDetail(prNo) {
       <tr><td colspan="3"><b>${t('total')}</b></td><td class="n"><b>${money(p.total)}</b></td></tr></table>
     ${p.needsManager ? '<p class="small muted">' + t('needsMgr') + '</p>' : ''}
     ${p.attachments.length ? '<div class="att">' + p.attachments.map(x => `<a href="${esc(x.url)}" target="_blank">📎 ${esc(x.name)}</a>`).join('') + '</div>' : ''}
+    ${['approved', 'ordered', 'received'].includes(p.status) ? `
+    <div class="slipbox">
+      <h2 style="margin:0 0 4px">🧾 ${t('slipTitle')}</h2>
+      ${p.payment_slips.length ? '<div class="att">' + p.payment_slips.map(x => `<span style="display:inline-flex;align-items:center"><a href="${esc(x.url)}" target="_blank">🧾 ${esc(String(x.name).replace(/^SLIP_/, ''))}</a>${p.canSlip ? `<button class="btn ghost" style="min-height:0;padding:0 6px;margin-top:6px" onclick="removeSlip('${esc(x.id)}')">×</button>` : ''}</span>`).join('') + '</div>'
+        + (p.paid_at ? `<div class="small muted" style="margin-top:6px">${t('paidAt')}: ${esc(String(p.paid_at).slice(0, 16))}</div>` : '')
+        : `<div class="small muted">${t('noSlip')}</div>`}
+      ${p.canSlip ? `<label>${t('slipAdd')}</label><input id="s-files" type="file" accept="image/*,application/pdf" multiple>
+        <button class="btn primary block" style="margin-top:10px" onclick="uploadSlips()">${t('slipUpload')}</button>` : ''}
+    </div>` : ''}
     <h2 style="margin-top:14px">${t('history')}</h2>
     <div class="timeline">${p.log.map(l => `<div><b>${esc(l.action)}</b> · ${esc(l.actor)}<br><span class="muted">${esc(l.time)}${l.note ? ' · ' + esc(l.note) : ''}</span></div>`).join('')}</div>
     <div id="actBox" style="margin-top:14px">
@@ -563,6 +581,20 @@ async function openDetail(prNo) {
         ${a.includes('cancel') ? `<button class="btn ghost grow" style="color:var(--bad)" onclick="doAct('cancel')">${t('cancelPr')}</button>` : ''}
       </div></div>`;
   $('detail').classList.add('open');
+}
+async function uploadSlips() {
+  let files;
+  try { files = await Promise.all([...$('s-files').files].map(fileToB64)); } catch (e) { return toast(e.message); }
+  if (!files.length) return toast(t('slipPick'));
+  await call('slip', { pr_no: CUR.pr_no, files });
+  toast(t('slipSaved')); await openDetail(CUR.pr_no);
+}
+let _slipArmed = '';
+async function removeSlip(id) {
+  if (_slipArmed !== id) { _slipArmed = id; return toast(t('slipConfirmDel')); }
+  _slipArmed = '';
+  await call('slip', { pr_no: CUR.pr_no, remove: [id] });
+  toast(t('slipRemoved')); await openDetail(CUR.pr_no);
 }
 function closeDetail() { $('detail').classList.remove('open'); }
 function editCur() { closeDetail(); newForm(CUR); }
