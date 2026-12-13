@@ -68,8 +68,7 @@ function doGet() {
     .setTitle(APP_NAME)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover')
     .addMetaTag('mobile-web-app-capable', 'yes')
-    .addMetaTag('apple-mobile-web-app-capable', 'yes')
-    .setFaviconUrl('https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/shopping_cart/default/48px.svg');
+    .addMetaTag('apple-mobile-web-app-capable', 'yes');
 }
 
 /** Single entry point for the front end. Always returns {ok, data} or {ok:false, error}. */
