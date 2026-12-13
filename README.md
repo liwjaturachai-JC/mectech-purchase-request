@@ -25,8 +25,8 @@
    - จะได้ Google Sheet ชื่อ `MecTech PR – Purchase Requests` ในโฟลเดอร์ `MecTech PR` ใน Drive
 6. **Deploy → New deployment** → ประเภท **Web app**
    - Execute as: **Me**
-   - Who has access: **Anyone within mectech-inter.com** (ทุกคนในบริษัท ระบบรู้อีเมลเอง ไม่ต้องใช้ PIN)
-   - ถ้าใช้ Gmail ส่วนตัว เลือก **Anyone with Google account** และให้ทุกคนใช้ PIN
+   - Who has access: **Anyone with Google account**
+   - คนที่มีอีเมล @mectech-inter.com ระบบรู้ตัวตนเอง (และเพิ่มเป็นผู้ขอซื้ออัตโนมัติ) ส่วนคนที่ใช้ Gmail ต้องล็อกอินด้วยอีเมล + PIN จากแท็บ Users
    - กด Deploy แล้วก็อปลิงก์ Web app ไปแชร์ให้ทีม
 
 ### วิธีที่ 2: ใช้ clasp (สำหรับคนที่ถนัด command line)
