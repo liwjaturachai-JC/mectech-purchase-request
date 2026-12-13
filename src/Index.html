@@ -168,6 +168,14 @@
       <div class="tile"><div class="chip c-brand"><svg class="ic"><use href="#i-trend"/></svg></div><div><div class="v" id="t-spend">0</div><div class="k" data-t="tSpend"></div></div></div>
       <div class="tile"><div class="chip c-info"><svg class="ic"><use href="#i-truck"/></svg></div><div><div class="v" id="t-receive">0</div><div class="k" data-t="tReceive"></div></div></div>
     </div>
+    <div class="card hide" id="membersCard">
+      <h2 data-t="newMembers"></h2>
+      <div class="list" id="membersList"></div>
+    </div>
+    <div class="card hide" id="teamCard">
+      <div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0" data-t="team"></h2><button class="btn ghost small" onclick="S.showTeam=!S.showTeam;renderHome()" id="teamBtn"></button></div>
+      <div class="list" id="teamList"></div>
+    </div>
     <div class="card" id="queueCard">
       <h2 data-t="myQueue">รอคุณดำเนินการ</h2>
       <div class="list" id="queueList"></div>
@@ -240,6 +248,9 @@ const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'ho
 const $ = id => document.getElementById(id);
 const I18N = {
   th: {
+    team: 'สมาชิกในทีม', manage: 'จัดการ', hide: 'ซ่อน', you: 'คุณ', removeMember: 'ลบ', confirmRemove: 'ลบสมาชิก', memberRemoved: 'ลบสมาชิกแล้ว (ประวัติใบขอซื้อยังอยู่)', saved: 'บันทึกแล้ว',
+    newMembers: 'สมาชิกใหม่รออนุมัติ', roleLbl: 'ตำแหน่ง', memberOk: 'อนุมัติสมาชิกแล้ว ระบบส่งอีเมลแจ้งให้แล้ว', memberNo: 'ปฏิเสธสมาชิกแล้ว',
+    role_requester: 'ผู้ขอซื้อ', role_lead: 'หัวหน้า (อนุมัติ)', role_manager: 'ผู้จัดการ (อนุมัติยอดสูง)', role_purchasing: 'ฝ่ายจัดซื้อ', role_admin: 'แอดมิน',
     noAccount: 'ยังไม่มีบัญชี?', signUp: 'สมัครสมาชิก', fullName: 'ชื่อ-นามสกุล', pinNew: 'ตั้ง PIN (ตัวเลข 4-6 หลัก)', pinAgain: 'ยืนยัน PIN อีกครั้ง',
     regNote: 'สมัครแล้วต้องรอแอดมินอนุมัติก่อน จึงจะเข้าสู่ระบบได้', backLogin: '← กลับไปหน้าเข้าสู่ระบบ', pinMismatch: 'PIN ไม่ตรงกัน',
     regDone: 'สมัครเรียบร้อย รอแอดมินอนุมัติ แล้วเข้าสู่ระบบด้วยอีเมลและ PIN ที่ตั้งไว้',
@@ -268,6 +279,9 @@ const I18N = {
     st_rejected: 'ไม่อนุมัติ', st_ordered: 'สั่งซื้อแล้ว', st_received: 'รับของแล้ว', st_cancelled: 'ยกเลิก',
   },
   en: {
+    team: 'Team members', manage: 'Manage', hide: 'Hide', you: 'you', removeMember: 'Remove', confirmRemove: 'Remove member', memberRemoved: 'Member removed (their PR history is kept)', saved: 'Saved',
+    newMembers: 'New members waiting', roleLbl: 'Role', memberOk: 'Member approved and notified by email', memberNo: 'Member rejected',
+    role_requester: 'Requester', role_lead: 'Team lead (approver)', role_manager: 'Manager (high amounts)', role_purchasing: 'Purchasing', role_admin: 'Admin',
     noAccount: 'No account yet?', signUp: 'Sign up', fullName: 'Full name', pinNew: 'Choose a PIN (4-6 digits)', pinAgain: 'Confirm PIN',
     regNote: 'After signing up, an admin must approve you before you can sign in', backLogin: '← Back to sign in', pinMismatch: 'PINs do not match',
     regDone: 'Signed up! Wait for admin approval, then sign in with your email and PIN',
@@ -346,6 +360,21 @@ async function doRegister() {
   toggleReg(false); toast(t('regDone'));
 }
 
+async function teamAct(i, decision) {
+  const u = S.data.members[i];
+  if (decision === 'remove' && !confirm(t('confirmRemove') + ' ' + u.name + '?')) return;
+  await call('member', { email: u.email, decision, role: $('trole' + i).value });
+  toast(decision === 'remove' ? t('memberRemoved') : t('saved'));
+  await load();
+}
+
+async function decideMember(i, decision) {
+  const u = S.data.pendingUsers[i];
+  await call('member', { email: u.email, decision, role: $('mrole' + i).value });
+  toast(decision === 'approve' ? t('memberOk') : t('memberNo'));
+  await load();
+}
+
 async function doLogin() {
   const r = await call('login', { email: $('lg-email').value, pin: $('lg-pin').value });
   S.token = r.token; localStorage.setItem('pr_token', r.token);
@@ -382,7 +411,27 @@ function prRow(r) {
   </div>`;
 }
 
+const ROLES = ['requester', 'lead', 'manager', 'purchasing', 'admin'];
 function renderHome() {
+  const pu = S.data.pendingUsers || [];
+  $('membersCard').classList.toggle('hide', !pu.length);
+  $('membersList').innerHTML = pu.map((u, i) => `<div class="item">
+      <div style="font-weight:700">${esc(u.name)}</div><div class="small muted">${esc(u.email)}</div>
+      <label>${t('roleLbl')}</label>
+      <select id="mrole${i}">${ROLES.map(r => `<option value="${r}">${t('role_' + r)}</option>`).join('')}</select>
+      <div class="row" style="margin-top:10px">
+        <button class="btn ok grow" onclick="decideMember(${i},'approve')">${t('approve')}</button>
+        <button class="btn bad" onclick="decideMember(${i},'reject')">${t('reject')}</button>
+      </div></div>`).join('');
+  const mem = S.data.members || [], me = S.data.user.email;
+  $('teamCard').classList.toggle('hide', !mem.length);
+  $('teamBtn').textContent = S.showTeam ? t('hide') : t('manage') + ' (' + mem.length + ')';
+  $('teamList').innerHTML = !S.showTeam ? '' : mem.map((u, i) => `<div class="item">
+      <div style="font-weight:700">${esc(u.name)}${u.email === me ? ' · ' + t('you') : ''}</div><div class="small muted">${esc(u.email)}</div>
+      <div class="row" style="margin-top:8px">
+        <select id="trole${i}" class="grow" style="flex:1;min-width:150px" onchange="teamAct(${i},'update')">${ROLES.map(r => `<option value="${r}" ${u.roles[0] === r ? 'selected' : ''}>${t('role_' + r)}</option>`).join('')}</select>
+        ${u.email === me ? '' : `<button class="btn bad" onclick="teamAct(${i},'remove')">${t('removeMember')}</button>`}
+      </div></div>`).join('');
   const q = S.data.requests.filter(r => r.actions.some(a => ['approve', 'order', 'receive'].includes(a)));
   $('queueCard').classList.toggle('hide', !q.length);
   $('queueList').innerHTML = q.map(prRow).join('');

@@ -93,6 +93,7 @@ function api(action, payload, token) {
       case 'get': return ok_(getRequest_(user, payload.pr_no));
       case 'save': return ok_(saveRequest_(user, payload));
       case 'act': return ok_(act_(user, payload));
+      case 'member': return ok_(decideMember_(user, payload));
       case 'exportXlsx':
         if (!canSeeAll_(user)) throw new Error('ไม่มีสิทธิ์ดาวน์โหลด / Not allowed to download');
         return ok_(exportXlsx_(true));
@@ -374,7 +375,64 @@ function bootstrap_(user) {
     statusLabels: STATUS_TH,
     requests: reqs,
     stats: stats,
+    pendingUsers: has_(user, 'admin') ? pendingUsers_() : [],
+    members: has_(user, 'admin') ? getUsers_().map(publicUser_) : [],
   };
+}
+
+function pendingUsers_() {
+  return readTable_(sheet_(SH.USERS))
+    .filter(function (r) { return String(r.active).trim().toUpperCase() === 'PENDING'; })
+    .map(function (r) { return { email: String(r.email).trim().toLowerCase(), name: r.name || r.email }; });
+}
+
+const MEMBER_ROLES = ['requester', 'lead', 'manager', 'purchasing', 'admin'];
+
+/** Admin approves or rejects a self sign-up from inside the app. */
+function decideMember_(user, p) {
+  if (!has_(user, 'admin')) throw new Error('เฉพาะแอดมิน / Admins only');
+  const email = String(p.email || '').trim().toLowerCase();
+  const role = MEMBER_ROLES.indexOf(p.role) !== -1 ? p.role : 'requester';
+  const sh = sheet_(SH.USERS);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let name = email;
+  try {
+    const values = sh.getDataRange().getValues();
+    const head = values[0];
+    const cE = head.indexOf('email'), cR = head.indexOf('role'), cA = head.indexOf('active'), cN = head.indexOf('name');
+    let row = -1;
+    for (let i = 1; i < values.length; i++) {
+      const st = String(values[i][cA]).trim().toUpperCase();
+      const want = (p.decision === 'approve' || p.decision === 'reject') ? st === 'PENDING' : (st !== 'PENDING' && st !== 'FALSE');
+      if (String(values[i][cE]).trim().toLowerCase() === email && want) { row = i + 1; name = values[i][cN] || email; break; }
+    }
+    if (row < 0) throw new Error('ไม่พบสมาชิกนี้ / Member not found');
+    if (p.decision === 'update') {
+      if (email === user.email && role !== 'admin') throw new Error('เปลี่ยนสิทธิ์แอดมินของตัวเองไม่ได้ / You cannot remove your own admin role');
+      sh.getRange(row, cR + 1).setValue(role);
+    } else if (p.decision === 'remove') {
+      if (email === user.email) throw new Error('ลบตัวเองไม่ได้ / You cannot remove yourself');
+      sh.getRange(row, cA + 1).setValue('FALSE');
+    } else if (p.decision === 'approve') {
+      sh.getRange(row, cR + 1).setValue(role);
+      sh.getRange(row, cA + 1).setValue('TRUE');
+    } else {
+      sh.getRange(row, cA + 1).setValue('FALSE');
+    }
+  } finally { lock.releaseLock(); }
+  if (p.decision === 'approve') {
+    try {
+      const url = ScriptApp.getService().getUrl().replace(/\/a\/macros\/[^/]+\//, '/macros/');
+      MailApp.sendEmail({
+        to: email,
+        subject: '[' + getConfig_().COMPANY + ' PR] บัญชีของคุณได้รับอนุมัติแล้ว / Your account is approved',
+        htmlBody: '<p>สวัสดี ' + name + ',</p><p>บัญชีของคุณได้รับอนุมัติแล้ว เข้าสู่ระบบด้วยอีเมลนี้และ PIN ที่ตั้งไว้<br>' +
+          'Your account is approved. Sign in with this email and the PIN you chose.</p><p><a href="' + url + '">' + url + '</a></p>',
+      });
+    } catch (e) { /* ignore mail errors */ }
+  }
+  return { email: email, decision: p.decision };
 }
 
 function slimReq_(r) {
