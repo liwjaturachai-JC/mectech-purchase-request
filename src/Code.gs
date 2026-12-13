@@ -21,7 +21,7 @@ const SH = {
 const HEADERS = {
   Requests: ['pr_no', 'created_at', 'requester_email', 'requester_name', 'title', 'supplier', 'reason',
     'needed_by', 'total', 'status', 'lead_email', 'lead_at', 'manager_email', 'manager_at',
-    'reject_reason', 'po_no', 'ordered_at', 'received_at', 'attachments', 'updated_at', 'payment_slips', 'paid_at'],
+    'reject_reason', 'po_no', 'ordered_at', 'received_at', 'attachments', 'updated_at', 'payment_slips', 'paid_at', 'job_id', 'department'],
   Items: ['pr_no', 'line', 'item', 'spec', 'qty', 'unit', 'unit_price', 'amount'],
   Users: ['email', 'name', 'role', 'pin', 'active'],
   Log: ['time', 'pr_no', 'actor', 'action', 'from_status', 'to_status', 'note'],
@@ -57,6 +57,15 @@ const STATUS_EN = {
 
 /** "ไทย / English" status label for emails and the Statement sheet. */
 function stBi_(s) { return (STATUS_TH[s] || s) + ' / ' + (STATUS_EN[s] || s); }
+
+const DEFAULT_DEPARTMENTS = ['Overhead Office', 'Marketing', 'Engineering', 'Material', 'QA QC', 'Safety',
+  'Construction', 'Transportation', 'Accounting'];
+
+/** Department list: Config key DEPARTMENTS (comma separated) if set, otherwise the default list. */
+function departments_(cfg) {
+  const v = String((cfg || getConfig_()).DEPARTMENTS || '').trim();
+  return v ? v.split(',').map(function (x) { return x.trim(); }).filter(String) : DEFAULT_DEPARTMENTS;
+}
 
 const DEFAULT_CONFIG = [
   ['COMPANY', 'MecTech', 'ชื่อทีม/บริษัท แสดงบนหัวแอป'],
@@ -372,6 +381,7 @@ function bootstrap_(user) {
     user: publicUser_(user),
     company: cfg.COMPANY || 'MecTech',
     threshold: cfg.THRESHOLD,
+    departments: departments_(cfg),
     sheetUrl: ss_().getUrl(),
     statusLabels: STATUS_TH,
     requests: reqs,
@@ -441,6 +451,7 @@ function slimReq_(r) {
     pr_no: r.pr_no, created_at: String(r.created_at), requester_email: r.requester_email,
     requester_name: r.requester_name, title: r.title, supplier: r.supplier, total: Number(r.total || 0),
     status: r.status, needed_by: r.needed_by ? String(r.needed_by).slice(0, 10) : '',
+    job_id: String(r.job_id || ''), department: String(r.department || ''),
   };
 }
 
@@ -548,6 +559,10 @@ function saveRequest_(user, p) {
     });
     if (!items.length) throw new Error('กรุณาใส่รายการอย่างน้อย 1 รายการ / Add at least one item');
     if (!String(p.title || '').trim()) throw new Error('กรุณาใส่หัวข้อ / Please enter a title');
+    const dept = String(p.department || '').trim();
+    if (!dept) throw new Error('กรุณาเลือกแผนก / Please choose a department');
+    if (departments_().indexOf(dept) === -1) throw new Error('แผนกไม่ถูกต้อง / Unknown department');
+    ensureCols_(SH.REQ);
     const total = items.reduce(function (s, i) { return s + i.amount; }, 0);
 
     const reqSh = sheet_(SH.REQ);
@@ -569,6 +584,7 @@ function saveRequest_(user, p) {
 
     Object.assign(rec, {
       title: String(p.title).trim(), supplier: p.supplier || '', reason: p.reason || '',
+      job_id: String(p.job_id || '').trim(), department: dept,
       needed_by: p.needed_by || '', total: total, attachments: JSON.stringify(attachments),
       reject_reason: '', lead_email: '', lead_at: '', manager_email: '', manager_at: '', updated_at: now_(),
     });
@@ -654,7 +670,7 @@ function act_(user, p) {
     if (p.action === 'submit') {
       lock.releaseLock();
       const full = getRequest_(user, p.pr_no);
-      return saveRequest_(user, { pr_no: p.pr_no, title: full.title, supplier: full.supplier, reason: full.reason, needed_by: full.needed_by, items: full.items, submit: true });
+      return saveRequest_(user, { pr_no: p.pr_no, title: full.title, supplier: full.supplier, reason: full.reason, needed_by: full.needed_by, department: full.department, job_id: full.job_id, items: full.items, submit: true });
     }
     if (allowed.indexOf(p.action) === -1) throw new Error('ไม่สามารถทำรายการนี้ได้ / Action not allowed (' + stBi_(r.status) + ')');
     const from = r.status;
@@ -762,7 +778,7 @@ function rebuildReports_() {
   reqs.forEach(function (r) { byNo[r.pr_no] = r; });
 
   // Statement: one line per item
-  const head = ['เลขที่ PR / PR No.', 'วันที่ขอ / Date', 'ผู้ขอ / Requester', 'หัวข้อ / Title', 'รายการ / Item',
+  const head = ['เลขที่ PR / PR No.', 'วันที่ขอ / Date', 'ผู้ขอ / Requester', 'แผนก / Department', 'Job ID', 'หัวข้อ / Title', 'รายการ / Item',
     'รายละเอียด / Details', 'จำนวน / Qty', 'หน่วย / Unit', 'ราคา/หน่วย / Unit price', 'เป็นเงิน / Amount',
     'ยอดรวม PR / PR total', 'ผู้ขาย / Supplier', 'หัวหน้าทีมอนุมัติ / Lead approver', 'ผู้จัดการอนุมัติ / Manager approver',
     'สถานะ / Status', 'เลขที่ PO / PO No.', 'วันที่สั่งซื้อ / Ordered', 'วันที่รับของ / Received'];
@@ -770,11 +786,11 @@ function rebuildReports_() {
     .sort(function (a, b) { return a.pr_no === b.pr_no ? a.line - b.line : (a.pr_no < b.pr_no ? 1 : -1); })
     .map(function (i) {
       const r = byNo[i.pr_no];
-      return [r.pr_no, String(r.created_at).slice(0, 10), r.requester_name, r.title, i.item, i.spec, Number(i.qty), i.unit,
+      return [r.pr_no, String(r.created_at).slice(0, 10), r.requester_name, r.department || '', String(r.job_id || ''), r.title, i.item, i.spec, Number(i.qty), i.unit,
         Number(i.unit_price), Number(i.amount), Number(r.total), r.supplier, nameOf(r.lead_email), nameOf(r.manager_email),
         stBi_(r.status), r.po_no, String(r.ordered_at || '').slice(0, 10), String(r.received_at || '').slice(0, 10)];
     });
-  writeReport_(ss.getSheetByName(SH.STMT), head, rows, [7, 9, 10, 11]);
+  writeReport_(ss.getSheetByName(SH.STMT), head, rows, [9, 11, 12, 13]);
 
   // Monthly summary
   const months = {};

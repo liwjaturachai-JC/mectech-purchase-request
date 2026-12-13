@@ -202,6 +202,10 @@
       <h2 id="formTitle">สร้างใบขอซื้อ</h2>
       <label data-t="fTitle">หัวข้อ *</label><input id="f-title" data-tp="fTitlePh">
       <div class="row">
+        <div class="grow"><label data-t="fDept"></label><select id="f-dept"></select></div>
+        <div class="grow"><label>Job ID</label><input id="f-job" data-tp="fJobPh"></div>
+      </div>
+      <div class="row">
         <div class="grow"><label data-t="fSupplier">ผู้ขาย / ร้านค้า</label><input id="f-supplier"></div>
         <div class="grow"><label data-t="fNeeded">ต้องการภายในวันที่</label><input id="f-needed" type="date"></div>
       </div>
@@ -249,6 +253,7 @@ const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'ho
 const $ = id => document.getElementById(id);
 const I18N = {
   th: {
+    fDept: 'แผนก *', fDeptShort: 'แผนก', fDeptPick: '— เลือกแผนก —', fJobPh: 'เช่น J-2026-015',
     slipTitle: 'สลิปการโอนจ่าย', noSlip: 'ยังไม่มีสลิป', slipAdd: 'แนบรูปสลิป / PDF', slipUpload: 'อัปโหลดสลิป', slipPick: 'กรุณาเลือกไฟล์สลิปก่อน',
     slipSaved: 'บันทึกสลิปแล้ว', slipRemoved: 'ลบสลิปแล้ว', slipConfirmDel: 'กด × อีกครั้งเพื่อลบสลิป', paidAt: 'จ่ายเมื่อ',
     team: 'สมาชิกในทีม', manage: 'จัดการ', hide: 'ซ่อน', you: 'คุณ', removeMember: 'ลบ', confirmRemove: 'ลบสมาชิก', tapAgain: 'กด "ลบ" อีกครั้งเพื่อยืนยัน', memberRemoved: 'ลบสมาชิกแล้ว (ประวัติใบขอซื้อยังอยู่)', saved: 'บันทึกแล้ว',
@@ -282,6 +287,7 @@ const I18N = {
     st_rejected: 'ไม่อนุมัติ', st_ordered: 'สั่งซื้อแล้ว', st_received: 'รับของแล้ว', st_cancelled: 'ยกเลิก',
   },
   en: {
+    fDept: 'Department *', fDeptShort: 'Department', fDeptPick: '— Choose department —', fJobPh: 'e.g. J-2026-015',
     slipTitle: 'Payment slip', noSlip: 'No slip yet', slipAdd: 'Attach slip photo / PDF', slipUpload: 'Upload slip', slipPick: 'Please choose a slip file first',
     slipSaved: 'Slip saved', slipRemoved: 'Slip removed', slipConfirmDel: 'Tap × again to remove the slip', paidAt: 'Paid at',
     team: 'Team members', manage: 'Manage', hide: 'Hide', you: 'you', removeMember: 'Remove', confirmRemove: 'Remove member', tapAgain: 'Tap "Remove" again to confirm', memberRemoved: 'Member removed (their PR history is kept)', saved: 'Saved',
@@ -415,7 +421,8 @@ function prRow(r) {
   return `<div class="pr" onclick="openDetail('${esc(r.pr_no)}')">
     <div class="ico"><svg class="ic"><use href="#i-doc"/></svg></div>
     <div class="grow"><div class="t">${esc(r.title)}</div>
-      <div class="small muted">${esc(r.pr_no)} · ${esc(r.requester_name)} · ${esc(String(r.created_at).slice(0, 10))}</div></div>
+      <div class="small muted">${esc(r.pr_no)} · ${esc(r.requester_name)} · ${esc(String(r.created_at).slice(0, 10))}</div>
+      ${r.department || r.job_id ? `<div class="small muted">${esc(r.department)}${r.job_id ? ' · Job ' + esc(r.job_id) : ''}</div>` : ''}</div>
     <div style="text-align:right"><div class="amt">${money(r.total)}</div><div><span class="badge s-${r.status}">${esc(label)}</span></div></div>
   </div>`;
 }
@@ -459,7 +466,7 @@ function renderList() {
     if (f === 'mine' && String(r.requester_email).toLowerCase() !== me) return false;
     if (f === 'pending' && !r.status.startsWith('pending')) return false;
     if (!['all', 'queue', 'mine', 'pending'].includes(f) && r.status !== f) return false;
-    if (q && ![r.pr_no, r.title, r.requester_name, r.supplier].join(' ').toLowerCase().includes(q)) return false;
+    if (q && ![r.pr_no, r.title, r.requester_name, r.supplier, r.department, r.job_id].join(' ').toLowerCase().includes(q)) return false;
     return true;
   });
   $('allList').innerHTML = rows.length ? rows.map(prRow).join('') : '<div class="empty">' + t('noItems') + '</div>';
@@ -506,6 +513,8 @@ function newForm(pr) {
   S.editing = pr ? pr.pr_no : null; S.existingAtt = pr ? pr.attachments || [] : []; S.removeAtt = [];
   $('formTitle').textContent = pr ? t('edit') + ' ' + pr.pr_no : t('newPr');
   $('f-title').value = pr ? pr.title : ''; $('f-supplier').value = pr ? pr.supplier : '';
+  $('f-dept').innerHTML = `<option value="">${t('fDeptPick')}</option>` + (S.data.departments || []).map(d => `<option>${esc(d)}</option>`).join('');
+  $('f-dept').value = pr ? pr.department || '' : ''; $('f-job').value = pr ? pr.job_id || '' : '';
   $('f-needed').value = pr ? pr.needed_by : ''; $('f-reason').value = pr ? pr.reason : '';
   $('f-files').value = '';
   $('items').innerHTML = ''; (pr ? pr.items : [{}]).forEach(addItem);
@@ -530,6 +539,7 @@ async function save(submit) {
   try { newFiles = await Promise.all([...$('f-files').files].map(fileToB64)); } catch (e) { return toast(e.message); }
   const payload = {
     pr_no: S.editing, title: $('f-title').value, supplier: $('f-supplier').value, needed_by: $('f-needed').value,
+    department: $('f-dept').value, job_id: $('f-job').value,
     reason: $('f-reason').value, items: readItems(), newFiles, removeAttachments: S.removeAtt, submit,
   };
   const r = await call('save', payload);
@@ -549,6 +559,7 @@ async function openDetail(prNo) {
     <span class="badge s-${p.status}">${esc(label)}</span>
     ${p.reject_reason ? `<p style="color:var(--bad)">${t('reason')}: ${esc(p.reject_reason)}</p>` : ''}
     <p class="small">${t('requester')}: <b>${esc(p.requester_name)}</b> · ${esc(String(p.created_at).slice(0, 16))}<br>
+      ${p.department ? t('fDeptShort') + ': <b>' + esc(p.department) + '</b><br>' : ''}${p.job_id ? 'Job ID: <b>' + esc(p.job_id) + '</b><br>' : ''}
       ${p.supplier ? t('supplier') + ': ' + esc(p.supplier) + '<br>' : ''}${p.needed_by ? t('neededBy') + ': ' + esc(p.needed_by) + '<br>' : ''}
       ${p.po_no ? 'PO: ' + esc(p.po_no) + '<br>' : ''}${p.reason ? t('reason') + ': ' + esc(p.reason) : ''}</p>
     <table class="items"><tr><th>${t('item')}</th><th class="n">${t('iQty')}</th><th class="n">${t('price')}</th><th class="n">${t('amount')}</th></tr>
