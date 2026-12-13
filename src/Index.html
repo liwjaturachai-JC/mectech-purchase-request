@@ -253,6 +253,7 @@ const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'ho
 const $ = id => document.getElementById(id);
 const I18N = {
   th: {
+    iItemPick: '— เลือกสินค้า * —', iItemOtherOpt: 'อื่นๆ (พิมพ์เอง)', iItemOther: 'พิมพ์ชื่อสินค้า *',
     fDept: 'แผนก *', fDeptShort: 'แผนก', fDeptPick: '— เลือกแผนก —', fJobPh: 'เช่น J-2026-015',
     slipTitle: 'สลิปการโอนจ่าย', noSlip: 'ยังไม่มีสลิป', slipAdd: 'แนบรูปสลิป / PDF', slipUpload: 'อัปโหลดสลิป', slipPick: 'กรุณาเลือกไฟล์สลิปก่อน',
     slipSaved: 'บันทึกสลิปแล้ว', slipRemoved: 'ลบสลิปแล้ว', slipConfirmDel: 'กด × อีกครั้งเพื่อลบสลิป', paidAt: 'จ่ายเมื่อ',
@@ -287,6 +288,7 @@ const I18N = {
     st_rejected: 'ไม่อนุมัติ', st_ordered: 'สั่งซื้อแล้ว', st_received: 'รับของแล้ว', st_cancelled: 'ยกเลิก',
   },
   en: {
+    iItemPick: '— Choose item * —', iItemOtherOpt: 'Other (type it)', iItemOther: 'Type the item name *',
     fDept: 'Department *', fDeptShort: 'Department', fDeptPick: '— Choose department —', fJobPh: 'e.g. J-2026-015',
     slipTitle: 'Payment slip', noSlip: 'No slip yet', slipAdd: 'Attach slip photo / PDF', slipUpload: 'Upload slip', slipPick: 'Please choose a slip file first',
     slipSaved: 'Slip saved', slipRemoved: 'Slip removed', slipConfirmDel: 'Tap × again to remove the slip', paidAt: 'Paid at',
@@ -487,13 +489,33 @@ function itemHtml(i) {
   i = i || {};
   return `<div class="item">
     <button class="x" onclick="this.parentNode.remove();calc()">×</button>
-    <input class="i-item" placeholder="${t('iItem')}" value="${esc(i.item)}" style="margin-bottom:8px;width:calc(100% - 28px)">
+    ${itemSelect(i.item)}
+    <input class="i-item ${i.item && !inCatalog(i.item) ? '' : 'hide'}" placeholder="${t('iItemOther')}" value="${esc(i.item)}" style="margin-bottom:8px">
     <input class="i-spec" placeholder="${t('iSpec')}" value="${esc(i.spec)}" style="margin-bottom:8px">
     <div class="grid">
       <input class="i-qty" type="number" inputmode="decimal" placeholder="${t('iQty')}" value="${i.qty != null ? esc(i.qty) : 1}" oninput="calc()">
       <input class="i-unit" placeholder="${t('iUnit')}" value="${esc(i.unit || t('pcs'))}">
       <input class="i-price" type="number" inputmode="decimal" placeholder="${t('iPrice')}" value="${i.unit_price != null ? esc(i.unit_price) : ''}" oninput="calc()">
     </div></div>`;
+}
+const OTHER = '__other__';
+function inCatalog(name) { return (S.data.catalog || []).some(c => c.item === name); }
+function itemSelect(cur) {
+  const cats = {};
+  (S.data.catalog || []).forEach(c => (cats[c.category] = cats[c.category] || []).push(c));
+  const sel = cur ? (inCatalog(cur) ? cur : OTHER) : '';
+  return `<select class="i-sel" onchange="pickItem(this)" style="margin-bottom:8px;width:calc(100% - 28px)">
+    <option value="">${t('iItemPick')}</option>
+    ${Object.keys(cats).map(k => `<optgroup label="${esc(k)}">${cats[k].map(c => `<option value="${esc(c.item)}" ${c.item === sel ? 'selected' : ''}>${esc(c.item)}</option>`).join('')}</optgroup>`).join('')}
+    <option value="${OTHER}" ${sel === OTHER ? 'selected' : ''}>✏️ ${t('iItemOtherOpt')}</option>
+  </select>`;
+}
+function pickItem(sel) {
+  const box = sel.closest('.item'), inp = box.querySelector('.i-item');
+  if (sel.value === OTHER) { inp.classList.remove('hide'); inp.value = ''; inp.focus(); return; }
+  inp.classList.add('hide'); inp.value = sel.value;
+  const c = (S.data.catalog || []).find(x => x.item === sel.value);
+  if (c && c.unit) box.querySelector('.i-unit').value = c.unit;
 }
 function addItem(i) { $('items').insertAdjacentHTML('beforeend', itemHtml(i)); calc(); }
 function readItems() {

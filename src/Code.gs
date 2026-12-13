@@ -16,6 +16,7 @@ const SH = {
   LOG: 'Log',
   STMT: 'Statement',
   SUMMARY: 'Monthly Summary',
+  CATALOG: 'Catalog',
 };
 
 const HEADERS = {
@@ -26,6 +27,7 @@ const HEADERS = {
   Users: ['email', 'name', 'role', 'pin', 'active'],
   Log: ['time', 'pr_no', 'actor', 'action', 'from_status', 'to_status', 'note'],
   Config: ['key', 'value', 'note'],
+  Catalog: ['category', 'item', 'unit', 'active'],
 };
 
 const STATUS = {
@@ -65,6 +67,70 @@ const DEFAULT_DEPARTMENTS = ['Overhead Office', 'Marketing', 'Engineering', 'Mat
 function departments_(cfg) {
   const v = String((cfg || getConfig_()).DEPARTMENTS || '').trim();
   return v ? v.split(',').map(function (x) { return x.trim(); }).filter(String) : DEFAULT_DEPARTMENTS;
+}
+
+/** Common purchase items for the item dropdown. Editable later in the Catalog tab of the Sheet. */
+const DEFAULT_CATALOG = [
+  ['สำนักงาน / Office', 'กระดาษ A4 / A4 paper', 'รีม'],
+  ['สำนักงาน / Office', 'หมึกพิมพ์ / โทนเนอร์ / Printer ink & toner', 'ตลับ'],
+  ['สำนักงาน / Office', 'เครื่องเขียน / Stationery', 'ชุด'],
+  ['สำนักงาน / Office', 'แฟ้มเอกสาร / Document files', 'ชิ้น'],
+  ['สำนักงาน / Office', 'น้ำดื่ม / Drinking water', 'แพ็ค'],
+  ['สำนักงาน / Office', 'อุปกรณ์ทำความสะอาด / Cleaning supplies', 'ชุด'],
+  ['IT', 'คอมพิวเตอร์ / โน้ตบุ๊ก / Computer & laptop', 'เครื่อง'],
+  ['IT', 'อุปกรณ์คอมพิวเตอร์ (เมาส์ คีย์บอร์ด จอ) / Computer accessories', 'ชิ้น'],
+  ['IT', 'โทรศัพท์มือถือ / Mobile phone', 'เครื่อง'],
+  ['IT', 'ซอฟต์แวร์ / ไลเซนส์ / Software & license', 'ไลเซนส์'],
+  ['ความปลอดภัย / Safety (PPE)', 'หมวกนิรภัย / Safety helmet', 'ใบ'],
+  ['ความปลอดภัย / Safety (PPE)', 'รองเท้าเซฟตี้ / Safety shoes', 'คู่'],
+  ['ความปลอดภัย / Safety (PPE)', 'ถุงมือ / Gloves', 'คู่'],
+  ['ความปลอดภัย / Safety (PPE)', 'แว่นตานิรภัย / Safety glasses', 'อัน'],
+  ['ความปลอดภัย / Safety (PPE)', 'หน้ากาก / ที่อุดหู / Mask & ear plugs', 'กล่อง'],
+  ['ความปลอดภัย / Safety (PPE)', 'ชุดหมี / เสื้อสะท้อนแสง / Coverall & vest', 'ชุด'],
+  ['ความปลอดภัย / Safety (PPE)', 'เข็มขัดนิรภัย / Full body harness', 'ชุด'],
+  ['ความปลอดภัย / Safety (PPE)', 'ถังดับเพลิง / Fire extinguisher', 'ถัง'],
+  ['งานเชื่อม / Welding', 'ลวดเชื่อมไฟฟ้า / Welding electrode', 'กล่อง'],
+  ['งานเชื่อม / Welding', 'ลวดเชื่อม TIG / MIG / Filler wire', 'กก.'],
+  ['งานเชื่อม / Welding', 'แก๊สอาร์กอน / Argon gas', 'ถัง'],
+  ['งานเชื่อม / Welding', 'แก๊สออกซิเจน / อะเซทิลีน / Oxygen & acetylene', 'ถัง'],
+  ['งานเชื่อม / Welding', 'ใบตัด / ใบเจียร / Cutting & grinding disc', 'ใบ'],
+  ['งานเชื่อม / Welding', 'หน้ากากเชื่อม / Welding mask', 'อัน'],
+  ['วัสดุ / Material', 'เหล็กแผ่น / Steel plate', 'แผ่น'],
+  ['วัสดุ / Material', 'ท่อเหล็ก / Steel pipe', 'เส้น'],
+  ['วัสดุ / Material', 'ข้อต่อ / หน้าแปลน / Fittings & flanges', 'ชิ้น'],
+  ['วัสดุ / Material', 'น็อต สกรู แหวน / Bolts, nuts & washers', 'ชุด'],
+  ['วัสดุ / Material', 'ปะเก็น / Gasket', 'ชิ้น'],
+  ['วัสดุ / Material', 'วาล์ว / Valve', 'ตัว'],
+  ['วัสดุ / Material', 'สี / ทินเนอร์ / Paint & thinner', 'แกลลอน'],
+  ['เครื่องมือ / Tools', 'เครื่องมือช่าง / Hand tools', 'ชิ้น'],
+  ['เครื่องมือ / Tools', 'เครื่องมือไฟฟ้า / Power tools', 'เครื่อง'],
+  ['เครื่องมือ / Tools', 'เครื่องมือวัด / เกจ / Measuring tools & gauges', 'ชิ้น'],
+  ['QA QC', 'น้ำยาตรวจรอยร้าว PT / Penetrant test kit', 'ชุด'],
+  ['QA QC', 'ผงแม่เหล็ก MT / Magnetic particle', 'กระป๋อง'],
+  ['QA QC', 'เจล UT / Ultrasonic couplant', 'ขวด'],
+  ['QA QC', 'สอบเทียบเครื่องมือ / Calibration service', 'งาน'],
+  ['ขนส่ง / Transportation', 'น้ำมันเชื้อเพลิง / Fuel', 'ลิตร'],
+  ['ขนส่ง / Transportation', 'ซ่อมบำรุงรถ / Vehicle maintenance', 'งาน'],
+  ['ขนส่ง / Transportation', 'ค่าขนส่ง / Freight & delivery', 'เที่ยว'],
+  ['บริการ / Services', 'เช่าเครื่องจักร / เครน / Equipment & crane rental', 'วัน'],
+  ['บริการ / Services', 'ผู้รับเหมาช่วง / Subcontractor', 'งาน'],
+  ['บริการ / Services', 'ค่าอบรม / Training', 'คน'],
+  ['บริการ / Services', 'ที่พัก / เดินทาง / Accommodation & travel', 'คืน'],
+];
+
+/** Active catalog rows. Creates and fills the Catalog tab the first time. */
+function catalog_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(SH.CATALOG);
+  if (!sh) {
+    sh = ss.insertSheet(SH.CATALOG);
+    sh.getRange(1, 1, 1, HEADERS.Catalog.length).setValues([HEADERS.Catalog]).setFontWeight('bold').setBackground('#e8eefc');
+    sh.setFrozenRows(1);
+    sh.getRange(2, 1, DEFAULT_CATALOG.length, 4).setValues(DEFAULT_CATALOG.map(function (r) { return r.concat(['TRUE']); }));
+  }
+  return readTable_(sh)
+    .filter(function (r) { return String(r.active).toUpperCase() !== 'FALSE' && String(r.item || '').trim(); })
+    .map(function (r) { return { category: String(r.category || ''), item: String(r.item).trim(), unit: String(r.unit || '') }; });
 }
 
 const DEFAULT_CONFIG = [
@@ -135,7 +201,7 @@ function setup() {
   }
   ss.setSpreadsheetTimeZone(TZ);
 
-  Object.keys(HEADERS).forEach(function (name) {
+  Object.keys(HEADERS).filter(function (n) { return n !== SH.CATALOG; }).forEach(function (name) {
     const sh = ss.getSheetByName(name) || ss.insertSheet(name);
     const h = HEADERS[name];
     sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#e8eefc');
@@ -382,6 +448,7 @@ function bootstrap_(user) {
     company: cfg.COMPANY || 'MecTech',
     threshold: cfg.THRESHOLD,
     departments: departments_(cfg),
+    catalog: catalog_(),
     sheetUrl: ss_().getUrl(),
     statusLabels: STATUS_TH,
     requests: reqs,
