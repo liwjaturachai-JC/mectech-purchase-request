@@ -85,6 +85,7 @@ function api(action, payload, token) {
   try {
     payload = payload || {};
     if (action === 'login') return ok_(login_(payload.email, payload.pin));
+    if (action === 'register') return ok_(register_(payload));
     const user = currentUser_(token);
     if (!user) return { ok: false, error: 'AUTH', message: 'กรุณาเข้าสู่ระบบ' };
     switch (action) {
@@ -230,7 +231,10 @@ function now_() { return fmtDate_(new Date(), true); }
 
 function getUsers_() {
   return readTable_(sheet_(SH.USERS))
-    .filter(function (u) { return String(u.active).toUpperCase() !== 'FALSE' && u.email; })
+    .filter(function (u) {
+      const a = String(u.active).trim().toUpperCase();
+      return a !== 'FALSE' && a !== 'PENDING' && u.email;
+    })
     .map(function (u) {
       return {
         email: String(u.email).trim().toLowerCase(),
@@ -284,7 +288,47 @@ function autoRegister_(email) {
   return findUser_(email);
 }
 
+/**
+ * Self sign-up: the member picks their own name + PIN. The row is saved with active = PENDING
+ * and nobody can log in with it until an admin changes it to TRUE in the Users tab.
+ */
+function register_(p) {
+  const email = String(p.email || '').trim().toLowerCase();
+  const name = String(p.name || '').trim();
+  const pin = String(p.pin || '').trim();
+  if (!name) throw new Error('กรุณากรอกชื่อ / Please enter your name');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('อีเมลไม่ถูกต้อง / Invalid email');
+  if (!/^\d{4,6}$/.test(pin)) throw new Error('PIN ต้องเป็นตัวเลข 4-6 หลัก / PIN must be 4-6 digits');
+  const sh = sheet_(SH.USERS);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const exists = readTable_(sh).some(function (r) { return String(r.email).trim().toLowerCase() === email; });
+    if (exists) throw new Error('อีเมลนี้สมัครไว้แล้ว ติดต่อแอดมิน / This email is already registered, please contact an admin');
+    sh.appendRow([email, name, 'requester', pin, 'PENDING']);
+  } finally { lock.releaseLock(); }
+  try {
+    const admins = getUsers_().filter(function (u) { return u.roles.indexOf('admin') !== -1; }).map(function (u) { return u.email; });
+    if (admins.length) {
+      MailApp.sendEmail({
+        to: admins.join(','),
+        subject: '[' + getConfig_().COMPANY + ' PR] สมาชิกใหม่รออนุมัติ / New member waiting: ' + name,
+        htmlBody: '<p><b>' + name + '</b> (' + email + ') สมัครใช้งานระบบขอซื้อ / signed up.</p>' +
+          '<p>อนุมัติ: เปิดแท็บ Users แล้วเปลี่ยนช่อง active จาก PENDING เป็น TRUE (และแก้ role ถ้าต้องการ)<br>' +
+          'To approve: in the Users tab change active from PENDING to TRUE (and adjust role if needed).</p>' +
+          '<p><a href="' + ss_().getUrl() + '">Open Google Sheet</a></p>',
+      });
+    }
+  } catch (e) { /* mail quota etc. — sign-up still saved */ }
+  return { pending: true };
+}
+
 function login_(email, pin) {
+  const pend = readTable_(sheet_(SH.USERS)).some(function (r) {
+    return String(r.email).trim().toLowerCase() === String(email || '').trim().toLowerCase() &&
+      String(r.active).trim().toUpperCase() === 'PENDING';
+  });
+  if (pend) throw new Error('บัญชีนี้รอแอดมินอนุมัติ / Your account is waiting for admin approval');
   const u = findUser_(email);
   if (!u || !u.pin || String(pin) !== u.pin) throw new Error('อีเมลหรือ PIN ไม่ถูกต้อง / Wrong email or PIN');
   const token = Utilities.getUuid();
