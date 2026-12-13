@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#fff; --ink:#1c2333; --muted:#6b7385; --line:#e4e8f1;
+    --brand:#2f5bea; --brand-ink:#fff; --ok:#1f9d55; --warn:#d98b0b; --bad:#d64545; --info:#3b82f6; --gray:#8a93a6;
+    --radius:14px; --shadow:0 1px 2px rgba(20,30,60,.06),0 4px 14px rgba(20,30,60,.06);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Sarabun',system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  button,input,select,textarea{font:inherit;color:inherit}
+  header{position:sticky;top:0;z-index:5;background:var(--brand);color:#fff;padding:12px 16px calc(12px);display:flex;align-items:center;gap:10px}
+  header h1{font-size:18px;margin:0;flex:1;font-weight:700}
+  header .who{font-size:13px;opacity:.9;text-align:right}
+  main{max-width:960px;margin:0 auto;padding:14px 14px 96px}
+  .tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
+  @media(min-width:720px){.tiles{grid-template-columns:repeat(4,1fr)}}
+  .tile{background:var(--card);border-radius:var(--radius);padding:12px 14px;box-shadow:var(--shadow)}
+  .tile .k{font-size:12.5px;color:var(--muted)}
+  .tile .v{font-size:22px;font-weight:700;margin-top:2px}
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;margin-bottom:14px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .grow{flex:1}
+  h2{font-size:16px;margin:0 0 10px}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  .btn{border:0;border-radius:10px;padding:10px 14px;background:var(--line);cursor:pointer;font-weight:600;min-height:42px}
+  .btn.primary{background:var(--brand);color:var(--brand-ink)}
+  .btn.ok{background:var(--ok);color:#fff} .btn.bad{background:var(--bad);color:#fff}
+  .btn.ghost{background:transparent;border:1px solid var(--line)}
+  .btn:disabled{opacity:.5}
+  .btn.block{width:100%}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,select,textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;min-height:42px}
+  textarea{min-height:70px;resize:vertical}
+  .list .pr{display:flex;gap:10px;padding:12px 2px;border-bottom:1px solid var(--line);cursor:pointer}
+  .list .pr:last-child{border-bottom:0}
+  .pr .t{font-weight:600}
+  .pr .amt{font-weight:700;white-space:nowrap;text-align:right}
+  .badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+  .s-draft{background:#eef0f4;color:var(--gray)}
+  .s-pending_lead,.s-pending_manager{background:#fff4e0;color:var(--warn)}
+  .s-approved{background:#e3f6ea;color:var(--ok)}
+  .s-rejected,.s-cancelled{background:#fde8e8;color:var(--bad)}
+  .s-ordered{background:#e5efff;color:var(--info)}
+  .s-received{background:#dff3f1;color:#0f8a7e}
+  .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:8px}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;white-space:nowrap;cursor:pointer;font-size:13px}
+  .chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .item{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px;position:relative}
+  .item .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .item .x{position:absolute;top:6px;right:8px;border:0;background:none;color:var(--bad);font-size:20px;cursor:pointer}
+  .total{font-size:18px;font-weight:700;text-align:right;margin-top:6px}
+  nav.tabs{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+  nav.tabs button{flex:1;border:0;background:none;padding:8px 4px 10px;font-size:12px;color:var(--muted);cursor:pointer;position:relative}
+  nav.tabs button .i{display:block;font-size:20px;line-height:1.2}
+  nav.tabs button.on{color:var(--brand);font-weight:700}
+  nav.tabs .dot{position:absolute;top:4px;left:calc(50% + 6px);background:var(--bad);color:#fff;border-radius:999px;font-size:10px;padding:0 6px}
+  .sheet{position:fixed;inset:0;background:rgba(10,15,30,.45);display:none;z-index:10;align-items:flex-end;justify-content:center}
+  .sheet.open{display:flex}
+  .sheet .panel{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  @media(min-width:720px){.sheet{align-items:center}.sheet .panel{border-radius:18px}}
+  table.items{width:100%;border-collapse:collapse;font-size:14px}
+  table.items td,table.items th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+  table.items td.n,table.items th.n{text-align:right}
+  .timeline{border-left:2px solid var(--line);margin:6px 0 0 6px;padding-left:12px;font-size:13px}
+  .timeline div{margin-bottom:6px}
+  .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1c2333;color:#fff;padding:10px 16px;border-radius:10px;z-index:20;display:none;max-width:90%}
+  .loading{position:fixed;inset:0;background:rgba(255,255,255,.6);display:none;align-items:center;justify-content:center;z-index:30}
+  .spin{width:36px;height:36px;border:4px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:s 1s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .empty{text-align:center;color:var(--muted);padding:30px 10px}
+  .hide{display:none!important}
+  .att a{display:inline-block;margin:4px 8px 0 0;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="appTitle">MecTech PR</h1>
+  <div class="who" id="who"></div>
+</header>
+
+<main>
+  <!-- LOGIN -->
+  <section id="v-login" class="hide">
+    <div class="card" style="max-width:420px;margin:30px auto">
+      <h2>เข้าสู่ระบบ</h2>
+      <label>อีเมล</label><input id="lg-email" type="email" autocomplete="email">
+      <label>PIN</label><input id="lg-pin" type="password" inputmode="numeric" autocomplete="current-password">
+      <div style="height:12px"></div>
+      <button class="btn primary block" onclick="doLogin()">เข้าสู่ระบบ</button>
+      <p class="small muted">ยังไม่มี PIN? ขอให้แอดมินเพิ่มชื่อคุณในแท็บ Users ของ Google Sheet</p>
+    </div>
+  </section>
+
+  <!-- HOME -->
+  <section id="v-home" class="hide">
+    <div class="tiles">
+      <div class="tile"><div class="k">รออนุมัติ</div><div class="v" id="t-pending">0</div></div>
+      <div class="tile"><div class="k">อนุมัติเดือนนี้</div><div class="v" id="t-approved">0</div></div>
+      <div class="tile"><div class="k">ยอดใช้จ่ายเดือนนี้</div><div class="v" id="t-spend">0</div></div>
+      <div class="tile"><div class="k">รอรับของ</div><div class="v" id="t-receive">0</div></div>
+    </div>
+    <div class="card" id="queueCard">
+      <h2>🔔 รอคุณดำเนินการ</h2>
+      <div class="list" id="queueList"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:6px"><h2 class="grow" style="margin:0">ล่าสุด</h2><button class="btn ghost small" onclick="go('list')">ดูทั้งหมด</button></div>
+      <div class="list" id="recentList"></div>
+    </div>
+    <div class="card" id="reportCard">
+      <h2>📊 รายงาน</h2>
+      <div class="row">
+        <a class="btn ghost" id="sheetLink" target="_blank">เปิด Google Sheet</a>
+        <button class="btn ghost" onclick="downloadXlsx()">ดาวน์โหลด Excel</button>
+      </div>
+      <p class="small muted">ข้อมูลอัปเดตลง Google Sheet ทันทีทุกครั้งที่มีการเปลี่ยนแปลง และบันทึกไฟล์ Excel ลง Drive อัตโนมัติทุกวัน</p>
+    </div>
+  </section>
+
+  <!-- NEW / EDIT -->
+  <section id="v-form" class="hide">
+    <div class="card">
+      <h2 id="formTitle">สร้างใบขอซื้อ</h2>
+      <label>หัวข้อ *</label><input id="f-title" placeholder="เช่น อะไหล่ปั๊มน้ำ ไลน์ 2">
+      <div class="row">
+        <div class="grow"><label>ผู้ขาย / ร้านค้า</label><input id="f-supplier"></div>
+        <div class="grow"><label>ต้องการภายในวันที่</label><input id="f-needed" type="date"></div>
+      </div>
+      <label>เหตุผลที่ขอซื้อ</label><textarea id="f-reason"></textarea>
+    </div>
+    <div class="card">
+      <h2>รายการ</h2>
+      <div id="items"></div>
+      <button class="btn ghost block" onclick="addItem()">+ เพิ่มรายการ</button>
+      <div class="total">รวม <span id="f-total">0.00</span> บาท</div>
+      <div class="small muted" id="routeHint" style="text-align:right"></div>
+    </div>
+    <div class="card">
+      <h2>แนบไฟล์ (ใบเสนอราคา / รูปถ่าย)</h2>
+      <input id="f-files" type="file" multiple accept="image/*,application/pdf,.xlsx,.xls,.doc,.docx">
+      <div class="att" id="f-existing"></div>
+    </div>
+    <div class="row">
+      <button class="btn ghost grow" onclick="save(false)">บันทึกร่าง</button>
+      <button class="btn primary grow" onclick="save(true)">ส่งขออนุมัติ</button>
+    </div>
+  </section>
+
+  <!-- LIST -->
+  <section id="v-list" class="hide">
+    <input id="q" placeholder="🔍 ค้นหาเลขที่ / หัวข้อ / ผู้ขอ / ร้านค้า" oninput="renderList()" style="margin-bottom:8px">
+    <div class="chips" id="chips"></div>
+    <div class="card"><div class="list" id="allList"></div></div>
+  </section>
+</main>
+
+<nav class="tabs hide" id="tabs">
+  <button data-v="home" onclick="go('home')"><span class="i">🏠</span>หน้าแรก</button>
+  <button data-v="form" onclick="newForm()"><span class="i">➕</span>ขอซื้อ</button>
+  <button data-v="queue" onclick="go('list','queue')"><span class="i">✅</span>อนุมัติ<span class="dot hide" id="qDot"></span></button>
+  <button data-v="list" onclick="go('list')"><span class="i">📄</span>ทั้งหมด</button>
+</nav>
+
+<div class="sheet" id="detail" onclick="if(event.target===this)closeDetail()"><div class="panel" id="detailBody"></div></div>
+<div class="toast" id="toast"></div>
+<div class="loading" id="loading"><div class="spin"></div></div>
+
+<script>
+const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'home', filter: 'all', editing: null, existingAtt: [], removeAtt: [] };
+const $ = id => document.getElementById(id);
+const money = n => Number(n || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function call(action, payload) {
+  return new Promise((resolve, reject) => {
+    $('loading').style.display = 'flex';
+    google.script.run
+      .withSuccessHandler(res => {
+        $('loading').style.display = 'none';
+        if (res && res.ok) return resolve(res.data);
+        if (res && res.error === 'AUTH') { showLogin(); return reject(new Error(res.message)); }
+        toast((res && res.message) || 'เกิดข้อผิดพลาด'); reject(new Error(res && res.message));
+      })
+      .withFailureHandler(err => { $('loading').style.display = 'none'; toast(err.message || String(err)); reject(err); })
+      .api(action, payload || {}, S.token);
+  });
+}
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3200); }
+
+function showOnly(id) {
+  ['v-login', 'v-home', 'v-form', 'v-list'].forEach(v => $(v).classList.toggle('hide', v !== id));
+  window.scrollTo(0, 0);
+}
+
+function showLogin() { showOnly('v-login'); $('tabs').classList.add('hide'); $('who').textContent = ''; }
+
+async function doLogin() {
+  const r = await call('login', { email: $('lg-email').value, pin: $('lg-pin').value });
+  S.token = r.token; localStorage.setItem('pr_token', r.token);
+  await load();
+}
+
+async function load() {
+  S.data = await call('bootstrap');
+  const d = S.data;
+  $('appTitle').textContent = d.company + ' PR';
+  $('who').innerHTML = esc(d.user.name) + '<br><span style="opacity:.8">' + esc(d.user.roles.join(', ')) + '</span>';
+  $('tabs').classList.remove('hide');
+  $('t-pending').textContent = d.stats.pending;
+  $('t-approved').textContent = d.stats.approvedThisMonth;
+  $('t-spend').textContent = Number(d.stats.spendThisMonth).toLocaleString('th-TH', { maximumFractionDigits: 0 });
+  $('t-receive').textContent = d.stats.waitingReceive;
+  $('qDot').textContent = d.stats.myQueue; $('qDot').classList.toggle('hide', !d.stats.myQueue);
+  $('sheetLink').href = d.sheetUrl;
+  const staff = d.user.roles.some(r => ['lead', 'manager', 'purchasing', 'admin'].includes(r));
+  $('reportCard').classList.toggle('hide', !staff);
+  renderHome(); renderChips(); renderList();
+  if (S.view === 'form') return;
+  go(S.view, S.view === 'list' ? S.filter : undefined);
+}
+
+function prRow(r) {
+  const label = S.data.statusLabels[r.status] || r.status;
+  return `<div class="pr" onclick="openDetail('${esc(r.pr_no)}')">
+    <div class="grow"><div class="t">${esc(r.title)}</div>
+      <div class="small muted">${esc(r.pr_no)} · ${esc(r.requester_name)} · ${esc(String(r.created_at).slice(0, 10))}</div></div>
+    <div><div class="amt">${money(r.total)}</div><div style="text-align:right"><span class="badge s-${r.status}">${esc(label)}</span></div></div>
+  </div>`;
+}
+
+function renderHome() {
+  const q = S.data.requests.filter(r => r.actions.some(a => ['approve', 'order', 'receive'].includes(a)));
+  $('queueCard').classList.toggle('hide', !q.length);
+  $('queueList').innerHTML = q.map(prRow).join('');
+  const recent = S.data.requests.slice(0, 8);
+  $('recentList').innerHTML = recent.length ? recent.map(prRow).join('') : '<div class="empty">ยังไม่มีใบขอซื้อ<br>กด ➕ ด้านล่างเพื่อเริ่ม</div>';
+}
+
+const FILTERS = [['all', 'ทั้งหมด'], ['queue', 'รอฉัน'], ['mine', 'ของฉัน'], ['pending', 'รออนุมัติ'], ['approved', 'อนุมัติแล้ว'], ['ordered', 'สั่งซื้อแล้ว'], ['received', 'รับของแล้ว'], ['rejected', 'ไม่อนุมัติ'], ['draft', 'ร่าง']];
+function renderChips() {
+  $('chips').innerHTML = FILTERS.map(([k, l]) => `<span class="chip ${S.filter === k ? 'on' : ''}" onclick="S.filter='${k}';renderChips();renderList()">${l}</span>`).join('');
+}
+function renderList() {
+  const q = $('q').value.trim().toLowerCase(), f = S.filter, me = S.data.user.email;
+  const rows = S.data.requests.filter(r => {
+    if (f === 'queue' && !r.actions.some(a => ['approve', 'order', 'receive'].includes(a))) return false;
+    if (f === 'mine' && String(r.requester_email).toLowerCase() !== me) return false;
+    if (f === 'pending' && !r.status.startsWith('pending')) return false;
+    if (!['all', 'queue', 'mine', 'pending'].includes(f) && r.status !== f) return false;
+    if (q && ![r.pr_no, r.title, r.requester_name, r.supplier].join(' ').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  $('allList').innerHTML = rows.length ? rows.map(prRow).join('') : '<div class="empty">ไม่มีรายการ</div>';
+}
+
+function go(view, filter) {
+  S.view = view;
+  if (filter) { S.filter = filter; renderChips(); renderList(); }
+  else if (view === 'list' && S.filter === 'queue') { S.filter = 'all'; renderChips(); renderList(); }
+  showOnly('v-' + view);
+  const tab = view === 'list' && S.filter === 'queue' ? 'queue' : view;
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
+}
+
+// ---------- form
+function itemHtml(i) {
+  i = i || {};
+  return `<div class="item">
+    <button class="x" onclick="this.parentNode.remove();calc()">×</button>
+    <input class="i-item" placeholder="ชื่อสินค้า *" value="${esc(i.item)}" style="margin-bottom:8px;width:calc(100% - 28px)">
+    <input class="i-spec" placeholder="รายละเอียด / สเปก / รุ่น" value="${esc(i.spec)}" style="margin-bottom:8px">
+    <div class="grid">
+      <input class="i-qty" type="number" inputmode="decimal" placeholder="จำนวน" value="${i.qty != null ? esc(i.qty) : 1}" oninput="calc()">
+      <input class="i-unit" placeholder="หน่วย" value="${esc(i.unit || 'ชิ้น')}">
+      <input class="i-price" type="number" inputmode="decimal" placeholder="ราคา/หน่วย" value="${i.unit_price != null ? esc(i.unit_price) : ''}" oninput="calc()">
+    </div></div>`;
+}
+function addItem(i) { $('items').insertAdjacentHTML('beforeend', itemHtml(i)); calc(); }
+function readItems() {
+  return [...document.querySelectorAll('#items .item')].map(el => ({
+    item: el.querySelector('.i-item').value, spec: el.querySelector('.i-spec').value,
+    qty: Number(el.querySelector('.i-qty').value) || 0, unit: el.querySelector('.i-unit').value,
+    unit_price: Number(el.querySelector('.i-price').value) || 0,
+  }));
+}
+function calc() {
+  const t = readItems().reduce((s, i) => s + i.qty * i.unit_price, 0);
+  $('f-total').textContent = money(t);
+  const th = S.data ? S.data.threshold : 5000;
+  $('routeHint').textContent = t >= th ? `ยอดตั้งแต่ ${money(th)} บาท: หัวหน้าทีม → ผู้จัดการ` : 'หัวหน้าทีมอนุมัติ';
+}
+function newForm(pr) {
+  S.editing = pr ? pr.pr_no : null; S.existingAtt = pr ? pr.attachments || [] : []; S.removeAtt = [];
+  $('formTitle').textContent = pr ? 'แก้ไข ' + pr.pr_no : 'สร้างใบขอซื้อ';
+  $('f-title').value = pr ? pr.title : ''; $('f-supplier').value = pr ? pr.supplier : '';
+  $('f-needed').value = pr ? pr.needed_by : ''; $('f-reason').value = pr ? pr.reason : '';
+  $('f-files').value = '';
+  $('items').innerHTML = ''; (pr ? pr.items : [{}]).forEach(addItem);
+  renderExistingAtt();
+  S.view = 'form'; showOnly('v-form');
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'form'));
+}
+function renderExistingAtt() {
+  $('f-existing').innerHTML = S.existingAtt.filter(a => !S.removeAtt.includes(a.id))
+    .map(a => `<span><a href="${esc(a.url)}" target="_blank">📎 ${esc(a.name)}</a><button class="btn ghost" style="min-height:0;padding:0 6px" onclick="S.removeAtt.push('${esc(a.id)}');renderExistingAtt()">×</button></span>`).join('');
+}
+function fileToB64(file) {
+  return new Promise((res, rej) => {
+    if (file.size > 8 * 1024 * 1024) return rej(new Error(file.name + ' ใหญ่เกิน 8MB'));
+    const r = new FileReader();
+    r.onload = () => res({ name: file.name, mimeType: file.type, data: String(r.result).split(',')[1] });
+    r.onerror = rej; r.readAsDataURL(file);
+  });
+}
+async function save(submit) {
+  let newFiles;
+  try { newFiles = await Promise.all([...$('f-files').files].map(fileToB64)); } catch (e) { return toast(e.message); }
+  const payload = {
+    pr_no: S.editing, title: $('f-title').value, supplier: $('f-supplier').value, needed_by: $('f-needed').value,
+    reason: $('f-reason').value, items: readItems(), newFiles, removeAttachments: S.removeAtt, submit,
+  };
+  const r = await call('save', payload);
+  toast(submit ? `ส่ง ${r.pr_no} ขออนุมัติแล้ว ✅` : `บันทึกร่าง ${r.pr_no} แล้ว`);
+  S.view = 'home'; await load();
+}
+
+// ---------- detail
+let CUR = null;
+async function openDetail(prNo) {
+  const p = CUR = await call('get', { pr_no: prNo });
+  const label = S.data.statusLabels[p.status];
+  const a = p.actions;
+  $('detailBody').innerHTML = `
+    <div class="row"><div class="grow"><div class="small muted">${esc(p.pr_no)}</div><h2 style="margin:2px 0">${esc(p.title)}</h2></div>
+      <button class="btn ghost" onclick="closeDetail()">ปิด</button></div>
+    <span class="badge s-${p.status}">${esc(label)}</span>
+    ${p.reject_reason ? `<p style="color:var(--bad)">เหตุผล: ${esc(p.reject_reason)}</p>` : ''}
+    <p class="small">ผู้ขอ: <b>${esc(p.requester_name)}</b> · ${esc(String(p.created_at).slice(0, 16))}<br>
+      ${p.supplier ? 'ผู้ขาย: ' + esc(p.supplier) + '<br>' : ''}${p.needed_by ? 'ต้องการภายใน: ' + esc(p.needed_by) + '<br>' : ''}
+      ${p.po_no ? 'PO: ' + esc(p.po_no) + '<br>' : ''}${p.reason ? 'เหตุผล: ' + esc(p.reason) : ''}</p>
+    <table class="items"><tr><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา</th><th class="n">เป็นเงิน</th></tr>
+      ${p.items.map(i => `<tr><td>${esc(i.item)}${i.spec ? '<div class="small muted">' + esc(i.spec) + '</div>' : ''}</td><td class="n">${i.qty} ${esc(i.unit)}</td><td class="n">${money(i.unit_price)}</td><td class="n">${money(i.amount)}</td></tr>`).join('')}
+      <tr><td colspan="3"><b>รวม</b></td><td class="n"><b>${money(p.total)}</b></td></tr></table>
+    ${p.needsManager ? '<p class="small muted">ยอดเกินเกณฑ์: ต้องผ่านหัวหน้าทีมและผู้จัดการ</p>' : ''}
+    ${p.attachments.length ? '<div class="att">' + p.attachments.map(x => `<a href="${esc(x.url)}" target="_blank">📎 ${esc(x.name)}</a>`).join('') + '</div>' : ''}
+    <h2 style="margin-top:14px">ประวัติ</h2>
+    <div class="timeline">${p.log.map(l => `<div><b>${esc(l.action)}</b> · ${esc(l.actor)}<br><span class="muted">${esc(l.time)}${l.note ? ' · ' + esc(l.note) : ''}</span></div>`).join('')}</div>
+    <div id="actBox" style="margin-top:14px">
+      ${a.includes('approve') || a.includes('reject') ? `<label>หมายเหตุ (จำเป็นถ้าไม่อนุมัติ)</label><textarea id="a-note"></textarea>` : ''}
+      ${a.includes('order') ? `<label>เลขที่ PO (ถ้ามี)</label><input id="a-po">` : ''}
+      ${a.includes('receive') ? `<label>วันที่รับของ</label><input id="a-date" type="date" value="${new Date().toISOString().slice(0, 10)}">` : ''}
+      <div class="row" style="margin-top:10px">
+        ${a.includes('reject') ? `<button class="btn bad grow" onclick="doAct('reject')">ไม่อนุมัติ</button>` : ''}
+        ${a.includes('approve') ? `<button class="btn ok grow" onclick="doAct('approve')">อนุมัติ</button>` : ''}
+        ${a.includes('order') ? `<button class="btn primary grow" onclick="doAct('order')">บันทึกว่าสั่งซื้อแล้ว</button>` : ''}
+        ${a.includes('receive') ? `<button class="btn ok grow" onclick="doAct('receive')">ได้รับของแล้ว</button>` : ''}
+        ${a.includes('edit') ? `<button class="btn ghost grow" onclick="editCur()">แก้ไข</button>` : ''}
+        ${a.includes('submit') ? `<button class="btn primary grow" onclick="doAct('submit')">ส่งขออนุมัติ</button>` : ''}
+        ${a.includes('cancel') ? `<button class="btn ghost grow" style="color:var(--bad)" onclick="doAct('cancel')">ยกเลิกใบนี้</button>` : ''}
+      </div></div>`;
+  $('detail').classList.add('open');
+}
+function closeDetail() { $('detail').classList.remove('open'); }
+function editCur() { closeDetail(); newForm(CUR); }
+async function doAct(action) {
+  const v = id => ($(id) ? $(id).value : '');
+  if (action === 'cancel' && !confirmInline()) return;
+  const r = await call('act', { pr_no: CUR.pr_no, action, note: v('a-note'), po_no: v('a-po'), date: v('a-date') });
+  toast(`${r.pr_no}: ${S.data.statusLabels[r.status]}`);
+  closeDetail(); await load();
+}
+let _cancelArmed = 0;
+function confirmInline() { // two taps instead of a browser dialog
+  if (Date.now() - _cancelArmed < 4000) return true;
+  _cancelArmed = Date.now(); toast('กดยกเลิกอีกครั้งเพื่อยืนยัน'); return false;
+}
+
+async function downloadXlsx() {
+  const r = await call('exportXlsx');
+  const bin = atob(r.data), buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+  toast('บันทึกลง Drive แล้วด้วย: ' + r.name);
+}
+
+load().catch(() => {});
+</script>
+</body>
+</html>

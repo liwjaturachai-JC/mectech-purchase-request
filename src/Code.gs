@@ -1,0 +1,643 @@
+/**
+ * MecTech Purchase Request (PR) app
+ * Backend: Google Apps Script, database: Google Sheet in your Drive.
+ *
+ * First run: open the Apps Script editor and run `setup()` once.
+ */
+
+const APP_NAME = 'MecTech PR';
+const TZ = 'Asia/Bangkok';
+
+const SH = {
+  REQ: 'Requests',
+  ITEMS: 'Items',
+  USERS: 'Users',
+  CONFIG: 'Config',
+  LOG: 'Log',
+  STMT: 'Statement',
+  SUMMARY: 'Monthly Summary',
+};
+
+const HEADERS = {
+  Requests: ['pr_no', 'created_at', 'requester_email', 'requester_name', 'title', 'supplier', 'reason',
+    'needed_by', 'total', 'status', 'lead_email', 'lead_at', 'manager_email', 'manager_at',
+    'reject_reason', 'po_no', 'ordered_at', 'received_at', 'attachments', 'updated_at'],
+  Items: ['pr_no', 'line', 'item', 'spec', 'qty', 'unit', 'unit_price', 'amount'],
+  Users: ['email', 'name', 'role', 'pin', 'active'],
+  Log: ['time', 'pr_no', 'actor', 'action', 'from_status', 'to_status', 'note'],
+  Config: ['key', 'value', 'note'],
+};
+
+const STATUS = {
+  DRAFT: 'draft',
+  PENDING_LEAD: 'pending_lead',
+  PENDING_MGR: 'pending_manager',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  ORDERED: 'ordered',
+  RECEIVED: 'received',
+  CANCELLED: 'cancelled',
+};
+
+const STATUS_TH = {
+  draft: 'ฉบับร่าง',
+  pending_lead: 'รอหัวหน้าทีมอนุมัติ',
+  pending_manager: 'รอผู้จัดการอนุมัติ',
+  approved: 'อนุมัติแล้ว',
+  rejected: 'ไม่อนุมัติ',
+  ordered: 'สั่งซื้อแล้ว',
+  received: 'รับของแล้ว',
+  cancelled: 'ยกเลิก',
+};
+
+const DEFAULT_CONFIG = [
+  ['COMPANY', 'MecTech', 'ชื่อทีม/บริษัท แสดงบนหัวแอป'],
+  ['THRESHOLD', 5000, 'ยอดรวม (บาท) ตั้งแต่เท่านี้ขึ้นไป ต้องให้ผู้จัดการอนุมัติต่อจากหัวหน้าทีม'],
+  ['PR_PREFIX', 'PR', 'ตัวหน้าเลขที่ใบขอซื้อ เช่น PR-2612-0001'],
+  ['NOTIFY_EMAIL', 'TRUE', 'TRUE = ส่งอีเมลแจ้งเตือน'],
+  ['ATTACH_SHARING', 'link', 'การแชร์ไฟล์แนบ: link = ใครมีลิงก์ดูได้, domain = เฉพาะในองค์กร, private = เจ้าของเท่านั้น'],
+  ['ATTACH_FOLDER_ID', '', 'สร้างอัตโนมัติตอน setup'],
+  ['EXPORT_FOLDER_ID', '', 'สร้างอัตโนมัติตอน setup (โฟลเดอร์เก็บไฟล์ Excel อัตโนมัติ)'],
+];
+
+// ---------------------------------------------------------------- web entry
+
+function doGet() {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle(APP_NAME)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover')
+    .addMetaTag('mobile-web-app-capable', 'yes')
+    .addMetaTag('apple-mobile-web-app-capable', 'yes')
+    .setFaviconUrl('https://fonts.gstatic.com/s/i/short-term/release/materialsymbolsrounded/shopping_cart/default/48px.svg');
+}
+
+/** Single entry point for the front end. Always returns {ok, data} or {ok:false, error}. */
+function api(action, payload, token) {
+  try {
+    payload = payload || {};
+    if (action === 'login') return ok_(login_(payload.email, payload.pin));
+    const user = currentUser_(token);
+    if (!user) return { ok: false, error: 'AUTH', message: 'กรุณาเข้าสู่ระบบ' };
+    switch (action) {
+      case 'bootstrap': return ok_(bootstrap_(user));
+      case 'get': return ok_(getRequest_(user, payload.pr_no));
+      case 'save': return ok_(saveRequest_(user, payload));
+      case 'act': return ok_(act_(user, payload));
+      case 'exportXlsx':
+        if (!canSeeAll_(user)) throw new Error('ไม่มีสิทธิ์ดาวน์โหลด');
+        return ok_(exportXlsx_(true));
+      case 'logout': CacheService.getScriptCache().remove('tok_' + token); return ok_(true);
+      default: throw new Error('Unknown action: ' + action);
+    }
+  } catch (e) {
+    console.error(e && e.stack || e);
+    return { ok: false, error: 'ERR', message: String(e && e.message || e) };
+  }
+}
+
+function ok_(data) { return { ok: true, data: JSON.parse(JSON.stringify(data)) }; }
+
+function include(name) { return HtmlService.createHtmlOutputFromFile(name).getContent(); }
+
+// ---------------------------------------------------------------- setup
+
+/** Run once from the editor. Creates the Sheet, folders, tabs and daily trigger. */
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  let ss;
+  const id = props.getProperty('SPREADSHEET_ID');
+  if (id) {
+    ss = SpreadsheetApp.openById(id);
+  } else {
+    ss = SpreadsheetApp.create('MecTech PR – Purchase Requests');
+    props.setProperty('SPREADSHEET_ID', ss.getId());
+  }
+  ss.setSpreadsheetTimeZone(TZ);
+
+  Object.keys(HEADERS).forEach(function (name) {
+    const sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    const h = HEADERS[name];
+    sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#e8eefc');
+    sh.setFrozenRows(1);
+  });
+  [SH.STMT, SH.SUMMARY].forEach(function (n) { if (!ss.getSheetByName(n)) ss.insertSheet(n); });
+  const def = ss.getSheetByName('Sheet1') || ss.getSheetByName('แผ่นที่1');
+  if (def && ss.getSheets().length > 1) ss.deleteSheet(def);
+
+  // Config defaults
+  const cfgSh = ss.getSheetByName(SH.CONFIG);
+  const existing = readTable_(cfgSh).map(function (r) { return r.key; });
+  DEFAULT_CONFIG.forEach(function (row) {
+    if (existing.indexOf(row[0]) === -1) cfgSh.appendRow(row);
+  });
+
+  // Folders
+  const parent = DriveApp.getFileById(ss.getId()).getParents();
+  const root = parent.hasNext() ? parent.next() : DriveApp.getRootFolder();
+  let appFolder = findOrCreateFolder_(root, 'MecTech PR');
+  DriveApp.getFileById(ss.getId()).moveTo(appFolder);
+  const cfg = getConfig_();
+  if (!cfg.ATTACH_FOLDER_ID) setConfig_('ATTACH_FOLDER_ID', findOrCreateFolder_(appFolder, 'Attachments').getId());
+  if (!cfg.EXPORT_FOLDER_ID) setConfig_('EXPORT_FOLDER_ID', findOrCreateFolder_(appFolder, 'Excel Statements').getId());
+
+  // Owner becomes admin
+  const usersSh = ss.getSheetByName(SH.USERS);
+  if (usersSh.getLastRow() < 2) {
+    const me = Session.getEffectiveUser().getEmail();
+    usersSh.appendRow([me, 'Admin', 'admin', '', 'TRUE']);
+  }
+  usersSh.getRange('D:D').setNumberFormat('@'); // keep PIN leading zeros
+
+  // Daily Excel snapshot at ~18:00
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'dailyExport') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('dailyExport').timeBased().everyDays(1).atHour(18).inTimezone(TZ).create();
+
+  rebuildReports_();
+  Logger.log('Setup done. Sheet: ' + ss.getUrl());
+  return ss.getUrl();
+}
+
+function dailyExport() { exportXlsx_(); }
+
+function findOrCreateFolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+// ---------------------------------------------------------------- sheet helpers
+
+function ss_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (!id) throw new Error('ยังไม่ได้รัน setup() ใน Apps Script editor');
+  return SpreadsheetApp.openById(id);
+}
+
+function sheet_(name) { return ss_().getSheetByName(name); }
+
+function readTable_(sh) {
+  const values = sh.getDataRange().getValues();
+  const head = values.shift() || [];
+  return values.filter(function (r) { return r.join('') !== ''; }).map(function (r, i) {
+    const o = { _row: i + 2 };
+    head.forEach(function (h, j) { o[h] = r[j] instanceof Date ? fmtDate_(r[j], true) : r[j]; });
+    return o;
+  });
+}
+
+function writeRow_(sh, rowNum, obj) {
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const row = head.map(function (h) { return obj[h] === undefined ? '' : obj[h]; });
+  if (rowNum) sh.getRange(rowNum, 1, 1, row.length).setValues([row]);
+  else sh.appendRow(row);
+}
+
+function getConfig_() {
+  const cfg = {};
+  readTable_(sheet_(SH.CONFIG)).forEach(function (r) { cfg[r.key] = r.value; });
+  cfg.THRESHOLD = Number(cfg.THRESHOLD) || 5000;
+  cfg.NOTIFY_EMAIL = String(cfg.NOTIFY_EMAIL).toUpperCase() === 'TRUE';
+  return cfg;
+}
+
+function setConfig_(key, value) {
+  const sh = sheet_(SH.CONFIG);
+  const rows = readTable_(sh);
+  const r = rows.filter(function (x) { return x.key === key; })[0];
+  if (r) sh.getRange(r._row, 2).setValue(value);
+  else sh.appendRow([key, value, '']);
+}
+
+function fmtDate_(d, withTime) {
+  if (!d) return '';
+  return Utilities.formatDate(new Date(d), TZ, withTime ? 'yyyy-MM-dd HH:mm' : 'yyyy-MM-dd');
+}
+
+function now_() { return fmtDate_(new Date(), true); }
+
+// ---------------------------------------------------------------- auth
+
+function getUsers_() {
+  return readTable_(sheet_(SH.USERS))
+    .filter(function (u) { return String(u.active).toUpperCase() !== 'FALSE' && u.email; })
+    .map(function (u) {
+      return {
+        email: String(u.email).trim().toLowerCase(),
+        name: u.name || u.email,
+        roles: String(u.role || 'requester').toLowerCase().split(/[,\s]+/).filter(String),
+        pin: String(u.pin || ''),
+      };
+    });
+}
+
+function findUser_(email) {
+  email = String(email || '').trim().toLowerCase();
+  return getUsers_().filter(function (u) { return u.email === email; })[0] || null;
+}
+
+function publicUser_(u) {
+  return { email: u.email, name: u.name, roles: u.roles };
+}
+
+/**
+ * In Google Workspace (same domain) the signed-in Google account is detected automatically.
+ * Otherwise (personal Gmail) users log in with email + PIN from the Users tab.
+ */
+function currentUser_(token) {
+  let email = '';
+  try { email = Session.getActiveUser().getEmail(); } catch (e) { /* ignore */ }
+  let u = email ? findUser_(email) : null;
+  if (!u && token) {
+    const cached = CacheService.getScriptCache().get('tok_' + token);
+    if (cached) u = findUser_(cached);
+  }
+  return u;
+}
+
+function login_(email, pin) {
+  const u = findUser_(email);
+  if (!u || !u.pin || String(pin) !== u.pin) throw new Error('อีเมลหรือ PIN ไม่ถูกต้อง');
+  const token = Utilities.getUuid();
+  CacheService.getScriptCache().put('tok_' + token, u.email, 21600); // 6 hours
+  return { token: token, user: publicUser_(u) };
+}
+
+function has_(u, role) {
+  if (u.roles.indexOf('admin') !== -1) return true;
+  if (role === 'lead' && u.roles.indexOf('manager') !== -1) return true;
+  return u.roles.indexOf(role) !== -1;
+}
+
+function canSeeAll_(u) {
+  return has_(u, 'lead') || has_(u, 'manager') || has_(u, 'purchasing');
+}
+
+// ---------------------------------------------------------------- read
+
+function bootstrap_(user) {
+  const cfg = getConfig_();
+  const reqs = readTable_(sheet_(SH.REQ)).filter(function (r) {
+    return canSeeAll_(user) || String(r.requester_email).toLowerCase() === user.email;
+  }).map(slimReq_).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+
+  const month = Utilities.formatDate(new Date(), TZ, 'yyyy-MM');
+  const spent = ['approved', 'ordered', 'received'];
+  const stats = {
+    pending: reqs.filter(function (r) { return r.status.indexOf('pending') === 0; }).length,
+    approvedThisMonth: reqs.filter(function (r) { return spent.indexOf(r.status) !== -1 && String(r.created_at).indexOf(month) === 0; }).length,
+    spendThisMonth: reqs.filter(function (r) { return spent.indexOf(r.status) !== -1 && String(r.created_at).indexOf(month) === 0; })
+      .reduce(function (s, r) { return s + Number(r.total || 0); }, 0),
+    waitingReceive: reqs.filter(function (r) { return r.status === 'ordered'; }).length,
+    myQueue: reqs.filter(function (r) { return canAct_(user, r).length > 0 && r.status !== 'draft'; }).length,
+  };
+  reqs.forEach(function (r) { r.actions = canAct_(user, r); });
+
+  return {
+    user: publicUser_(user),
+    company: cfg.COMPANY || 'MecTech',
+    threshold: cfg.THRESHOLD,
+    sheetUrl: ss_().getUrl(),
+    statusLabels: STATUS_TH,
+    requests: reqs,
+    stats: stats,
+  };
+}
+
+function slimReq_(r) {
+  return {
+    pr_no: r.pr_no, created_at: String(r.created_at), requester_email: r.requester_email,
+    requester_name: r.requester_name, title: r.title, supplier: r.supplier, total: Number(r.total || 0),
+    status: r.status, needed_by: r.needed_by ? String(r.needed_by).slice(0, 10) : '',
+  };
+}
+
+function findReq_(prNo) {
+  const sh = sheet_(SH.REQ);
+  const r = readTable_(sh).filter(function (x) { return x.pr_no === prNo; })[0];
+  if (!r) throw new Error('ไม่พบใบขอซื้อ ' + prNo);
+  return r;
+}
+
+function getRequest_(user, prNo) {
+  const r = findReq_(prNo);
+  if (!canSeeAll_(user) && String(r.requester_email).toLowerCase() !== user.email) throw new Error('ไม่มีสิทธิ์ดูรายการนี้');
+  const items = readTable_(sheet_(SH.ITEMS)).filter(function (i) { return i.pr_no === prNo; })
+    .sort(function (a, b) { return a.line - b.line; });
+  const log = readTable_(sheet_(SH.LOG)).filter(function (l) { return l.pr_no === prNo; });
+  let attachments = [];
+  try { attachments = r.attachments ? JSON.parse(r.attachments) : []; } catch (e) { /* ignore */ }
+  const out = slimReq_(r);
+  Object.assign(out, {
+    reason: r.reason, lead_email: r.lead_email, lead_at: String(r.lead_at || ''),
+    manager_email: r.manager_email, manager_at: String(r.manager_at || ''),
+    reject_reason: r.reject_reason, po_no: r.po_no, ordered_at: String(r.ordered_at || ''),
+    received_at: String(r.received_at || ''), attachments: attachments,
+    items: items.map(function (i) {
+      return { item: i.item, spec: i.spec, qty: Number(i.qty), unit: i.unit, unit_price: Number(i.unit_price), amount: Number(i.amount) };
+    }),
+    log: log.map(function (l) { return { time: String(l.time), actor: l.actor, action: l.action, to_status: l.to_status, note: l.note }; }),
+    actions: canAct_(user, r),
+    needsManager: Number(r.total) >= getConfig_().THRESHOLD,
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------- write
+
+function nextPrNo_() {
+  const cfg = getConfig_();
+  const ym = Utilities.formatDate(new Date(), TZ, 'yyMM');
+  const prefix = (cfg.PR_PREFIX || 'PR') + '-' + ym + '-';
+  const nums = readTable_(sheet_(SH.REQ)).map(function (r) { return String(r.pr_no); })
+    .filter(function (n) { return n.indexOf(prefix) === 0; })
+    .map(function (n) { return Number(n.slice(prefix.length)) || 0; });
+  const next = (nums.length ? Math.max.apply(null, nums) : 0) + 1;
+  return prefix + ('000' + next).slice(-4);
+}
+
+/** Create or update a draft; optionally submit it for approval. */
+function saveRequest_(user, p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const items = (p.items || []).filter(function (i) { return String(i.item || '').trim(); }).map(function (i, idx) {
+      const qty = Number(i.qty) || 0, price = Number(i.unit_price) || 0;
+      return { line: idx + 1, item: String(i.item).trim(), spec: i.spec || '', qty: qty, unit: i.unit || '', unit_price: price, amount: Math.round(qty * price * 100) / 100 };
+    });
+    if (!items.length) throw new Error('กรุณาใส่รายการอย่างน้อย 1 รายการ');
+    if (!String(p.title || '').trim()) throw new Error('กรุณาใส่หัวข้อ');
+    const total = items.reduce(function (s, i) { return s + i.amount; }, 0);
+
+    const reqSh = sheet_(SH.REQ);
+    let rec, rowNum = null, fromStatus = '';
+    if (p.pr_no) {
+      rec = findReq_(p.pr_no);
+      rowNum = rec._row;
+      fromStatus = rec.status;
+      if (String(rec.requester_email).toLowerCase() !== user.email) throw new Error('แก้ไขได้เฉพาะใบขอซื้อของตัวเอง');
+      if ([STATUS.DRAFT, STATUS.REJECTED].indexOf(rec.status) === -1) throw new Error('แก้ไขได้เฉพาะฉบับร่างหรือที่ถูกตีกลับ');
+    } else {
+      rec = { pr_no: nextPrNo_(), created_at: now_(), requester_email: user.email, requester_name: user.name, status: STATUS.DRAFT, attachments: '[]' };
+    }
+
+    let attachments = [];
+    try { attachments = JSON.parse(rec.attachments || '[]'); } catch (e) { attachments = []; }
+    if (p.removeAttachments) attachments = attachments.filter(function (a) { return p.removeAttachments.indexOf(a.id) === -1; });
+    (p.newFiles || []).forEach(function (f) { attachments.push(saveAttachment_(rec.pr_no, f)); });
+
+    Object.assign(rec, {
+      title: String(p.title).trim(), supplier: p.supplier || '', reason: p.reason || '',
+      needed_by: p.needed_by || '', total: total, attachments: JSON.stringify(attachments),
+      reject_reason: '', lead_email: '', lead_at: '', manager_email: '', manager_at: '', updated_at: now_(),
+    });
+
+    let action = rowNum ? 'แก้ไข' : 'สร้าง';
+    if (p.submit) {
+      // a lead can't approve their own request, so it goes straight to a manager
+      rec.status = has_(user, 'lead') ? STATUS.PENDING_MGR : STATUS.PENDING_LEAD;
+      action = 'ส่งขออนุมัติ';
+    } else {
+      rec.status = STATUS.DRAFT;
+    }
+
+    writeRow_(reqSh, rowNum, rec);
+    replaceItems_(rec.pr_no, items);
+    log_(rec.pr_no, user.email, action, fromStatus, rec.status, '');
+    if (p.submit) notify_(rec, 'submitted');
+    rebuildReports_();
+    return { pr_no: rec.pr_no, status: rec.status };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function replaceItems_(prNo, items) {
+  const sh = sheet_(SH.ITEMS);
+  const values = sh.getDataRange().getValues();
+  for (let i = values.length - 1; i >= 1; i--) {
+    if (values[i][0] === prNo) sh.deleteRow(i + 1);
+  }
+  const rows = items.map(function (i) { return [prNo, i.line, i.item, i.spec, i.qty, i.unit, i.unit_price, i.amount]; });
+  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+}
+
+function saveAttachment_(prNo, f) {
+  const cfg = getConfig_();
+  const folder = DriveApp.getFolderById(cfg.ATTACH_FOLDER_ID);
+  const bytes = Utilities.base64Decode(f.data);
+  if (bytes.length > 8 * 1024 * 1024) throw new Error('ไฟล์ ' + f.name + ' ใหญ่เกิน 8MB');
+  const file = folder.createFile(Utilities.newBlob(bytes, f.mimeType || 'application/octet-stream', prNo + '_' + f.name));
+  try {
+    if (cfg.ATTACH_SHARING === 'link') file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    else if (cfg.ATTACH_SHARING === 'domain') file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) { console.warn('sharing failed', e); }
+  return { id: file.getId(), name: f.name, url: file.getUrl(), mimeType: f.mimeType };
+}
+
+/** Which actions this user can take on this request right now. */
+function canAct_(u, r) {
+  const mine = String(r.requester_email).toLowerCase() === u.email;
+  const a = [];
+  switch (r.status) {
+    case STATUS.DRAFT:
+      if (mine) a.push('edit', 'submit', 'cancel');
+      break;
+    case STATUS.REJECTED:
+      if (mine) a.push('edit', 'cancel');
+      break;
+    case STATUS.PENDING_LEAD:
+      if (!mine && has_(u, 'lead')) a.push('approve', 'reject');
+      if (mine) a.push('cancel');
+      break;
+    case STATUS.PENDING_MGR:
+      if (!mine && has_(u, 'manager')) a.push('approve', 'reject');
+      if (mine) a.push('cancel');
+      break;
+    case STATUS.APPROVED:
+      if (has_(u, 'purchasing')) a.push('order');
+      break;
+    case STATUS.ORDERED:
+      if (has_(u, 'purchasing') || mine) a.push('receive');
+      break;
+  }
+  return a;
+}
+
+function act_(user, p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const r = findReq_(p.pr_no);
+    const allowed = canAct_(user, r);
+    if (p.action === 'submit') {
+      lock.releaseLock();
+      const full = getRequest_(user, p.pr_no);
+      return saveRequest_(user, { pr_no: p.pr_no, title: full.title, supplier: full.supplier, reason: full.reason, needed_by: full.needed_by, items: full.items, submit: true });
+    }
+    if (allowed.indexOf(p.action) === -1) throw new Error('ไม่สามารถทำรายการนี้ได้ (สถานะ: ' + STATUS_TH[r.status] + ')');
+    const from = r.status;
+    const cfg = getConfig_();
+    let event = '', label = '';
+
+    if (p.action === 'approve') {
+      if (r.status === STATUS.PENDING_LEAD) {
+        r.lead_email = user.email; r.lead_at = now_();
+        // a manager approving at the lead step covers both steps
+        const mgrToo = has_(user, 'manager');
+        if (Number(r.total) >= cfg.THRESHOLD && !mgrToo) {
+          r.status = STATUS.PENDING_MGR; event = 'submitted';
+        } else {
+          if (Number(r.total) >= cfg.THRESHOLD) { r.manager_email = user.email; r.manager_at = now_(); }
+          r.status = STATUS.APPROVED; event = 'approved';
+        }
+      } else {
+        r.manager_email = user.email; r.manager_at = now_();
+        r.status = STATUS.APPROVED; event = 'approved';
+      }
+      label = 'อนุมัติ';
+    } else if (p.action === 'reject') {
+      if (!String(p.note || '').trim()) throw new Error('กรุณาระบุเหตุผลที่ไม่อนุมัติ');
+      r.status = STATUS.REJECTED; r.reject_reason = p.note; event = 'rejected'; label = 'ไม่อนุมัติ';
+    } else if (p.action === 'order') {
+      r.status = STATUS.ORDERED; r.po_no = p.po_no || ''; r.ordered_at = now_(); event = 'ordered'; label = 'สั่งซื้อ';
+    } else if (p.action === 'receive') {
+      r.status = STATUS.RECEIVED; r.received_at = p.date ? p.date : now_(); event = 'received'; label = 'รับของ';
+    } else if (p.action === 'cancel') {
+      r.status = STATUS.CANCELLED; label = 'ยกเลิก';
+    }
+    r.updated_at = now_();
+    writeRow_(sheet_(SH.REQ), r._row, r);
+    log_(r.pr_no, user.email, label, from, r.status, p.note || p.po_no || '');
+    if (event) notify_(r, event, p.note);
+    rebuildReports_();
+    return { pr_no: r.pr_no, status: r.status };
+  } finally {
+    try { lock.releaseLock(); } catch (e) { /* already released */ }
+  }
+}
+
+function log_(prNo, actor, action, from, to, note) {
+  sheet_(SH.LOG).appendRow([now_(), prNo, actor, action, from || '', to || '', note || '']);
+}
+
+// ---------------------------------------------------------------- notifications
+
+function notify_(r, event, note) {
+  const cfg = getConfig_();
+  if (!cfg.NOTIFY_EMAIL) return;
+  const users = getUsers_();
+  const url = ScriptApp.getService().getUrl() || '';
+  const money = fmtMoney_(r.total);
+  let to = [], subject = '', body = '';
+
+  if (event === 'submitted') {
+    const role = r.status === STATUS.PENDING_MGR ? 'manager' : 'lead';
+    to = users.filter(function (u) { return u.roles.indexOf(role) !== -1 && u.email !== String(r.requester_email).toLowerCase(); })
+      .map(function (u) { return u.email; });
+    subject = '[' + APP_NAME + '] รออนุมัติ ' + r.pr_no + ' – ' + r.title + ' (' + money + ' บาท)';
+    body = r.requester_name + ' ขออนุมัติซื้อ <b>' + esc_(r.title) + '</b> ยอดรวม <b>' + money + ' บาท</b>';
+  } else if (event === 'approved' || event === 'rejected') {
+    to = [r.requester_email];
+    subject = '[' + APP_NAME + '] ' + r.pr_no + ' ' + STATUS_TH[r.status];
+    body = 'ใบขอซื้อ <b>' + esc_(r.title) + '</b> ' + STATUS_TH[r.status] + (note ? '<br>หมายเหตุ: ' + esc_(note) : '');
+    if (event === 'approved') {
+      const buyers = users.filter(function (u) { return u.roles.indexOf('purchasing') !== -1; }).map(function (u) { return u.email; });
+      to = to.concat(buyers);
+      body += '<br>ฝ่ายจัดซื้อดำเนินการสั่งซื้อได้เลย';
+    }
+  } else if (event === 'ordered' || event === 'received') {
+    to = [r.requester_email];
+    subject = '[' + APP_NAME + '] ' + r.pr_no + ' ' + STATUS_TH[r.status];
+    body = 'ใบขอซื้อ <b>' + esc_(r.title) + '</b> ' + STATUS_TH[r.status] + (r.po_no ? ' (PO: ' + esc_(r.po_no) + ')' : '');
+  }
+  to = to.filter(function (x, i, arr) { return x && arr.indexOf(x) === i; });
+  if (!to.length) return;
+  try {
+    MailApp.sendEmail({
+      to: to.join(','),
+      subject: subject,
+      htmlBody: '<div style="font-family:sans-serif;font-size:14px">' + body +
+        (url ? '<p><a href="' + url + '" style="background:#2f5bea;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">เปิดแอป ' + APP_NAME + '</a></p>' : '') + '</div>',
+      name: APP_NAME,
+    });
+  } catch (e) { console.warn('mail failed', e); }
+}
+
+function esc_(s) { return String(s || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function fmtMoney_(n) { return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+// ---------------------------------------------------------------- reports (Statement + Monthly Summary)
+
+/** Rebuilds the human-readable Statement and Monthly Summary tabs. Called after every change. */
+function rebuildReports_() {
+  const ss = ss_();
+  const reqs = readTable_(ss.getSheetByName(SH.REQ));
+  const items = readTable_(ss.getSheetByName(SH.ITEMS));
+  const users = getUsers_();
+  const nameOf = function (e) { const u = users.filter(function (x) { return x.email === String(e).toLowerCase(); })[0]; return u ? u.name : (e || ''); };
+  const byNo = {};
+  reqs.forEach(function (r) { byNo[r.pr_no] = r; });
+
+  // Statement: one line per item
+  const head = ['เลขที่ PR', 'วันที่ขอ', 'ผู้ขอ', 'หัวข้อ', 'รายการ', 'รายละเอียด', 'จำนวน', 'หน่วย', 'ราคา/หน่วย', 'เป็นเงิน',
+    'ยอดรวม PR', 'ผู้ขาย', 'หัวหน้าทีมอนุมัติ', 'ผู้จัดการอนุมัติ', 'สถานะ', 'เลขที่ PO', 'วันที่สั่งซื้อ', 'วันที่รับของ'];
+  const rows = items.filter(function (i) { return byNo[i.pr_no] && byNo[i.pr_no].status !== STATUS.DRAFT; })
+    .sort(function (a, b) { return a.pr_no === b.pr_no ? a.line - b.line : (a.pr_no < b.pr_no ? 1 : -1); })
+    .map(function (i) {
+      const r = byNo[i.pr_no];
+      return [r.pr_no, String(r.created_at).slice(0, 10), r.requester_name, r.title, i.item, i.spec, Number(i.qty), i.unit,
+        Number(i.unit_price), Number(i.amount), Number(r.total), r.supplier, nameOf(r.lead_email), nameOf(r.manager_email),
+        STATUS_TH[r.status] || r.status, r.po_no, String(r.ordered_at || '').slice(0, 10), String(r.received_at || '').slice(0, 10)];
+    });
+  writeReport_(ss.getSheetByName(SH.STMT), head, rows, [7, 9, 10, 11]);
+
+  // Monthly summary
+  const months = {};
+  const spent = ['approved', 'ordered', 'received'];
+  reqs.filter(function (r) { return r.status !== STATUS.DRAFT; }).forEach(function (r) {
+    const m = String(r.created_at).slice(0, 7);
+    const o = months[m] = months[m] || { n: 0, ok: 0, rej: 0, pend: 0, req: 0, appr: 0, recv: 0 };
+    o.n++; o.req += Number(r.total || 0);
+    if (spent.indexOf(r.status) !== -1) { o.ok++; o.appr += Number(r.total || 0); }
+    if (r.status === STATUS.RECEIVED) o.recv += Number(r.total || 0);
+    if (r.status === STATUS.REJECTED) o.rej++;
+    if (String(r.status).indexOf('pending') === 0) o.pend++;
+  });
+  const sHead = ['เดือน', 'จำนวน PR', 'อนุมัติ', 'ไม่อนุมัติ', 'รออนุมัติ', 'ยอดขอซื้อ (บาท)', 'ยอดอนุมัติ (บาท)', 'ยอดรับของแล้ว (บาท)'];
+  const sRows = Object.keys(months).sort().reverse().map(function (m) {
+    const o = months[m];
+    return [m, o.n, o.ok, o.rej, o.pend, o.req, o.appr, o.recv];
+  });
+  writeReport_(ss.getSheetByName(SH.SUMMARY), sHead, sRows, [6, 7, 8]);
+}
+
+function writeReport_(sh, head, rows, moneyCols) {
+  sh.clearContents();
+  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#2f5bea').setFontColor('#ffffff');
+  sh.setFrozenRows(1);
+  if (rows.length) {
+    sh.getRange(2, 1, rows.length, head.length).setValues(rows);
+    moneyCols.forEach(function (c) { sh.getRange(2, c, rows.length, 1).setNumberFormat('#,##0.00'); });
+  }
+}
+
+// ---------------------------------------------------------------- Excel export
+
+/** Saves the whole Sheet as .xlsx into the "Excel Statements" folder (one file per month, overwritten daily). */
+function exportXlsx_(withData) {
+  const ss = ss_();
+  const cfg = getConfig_();
+  const url = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx';
+  const blob = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob();
+  const name = 'MecTech-PR-Statement-' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM') + '.xlsx';
+  blob.setName(name);
+  const folder = DriveApp.getFolderById(cfg.EXPORT_FOLDER_ID);
+  const old = folder.getFilesByName(name);
+  while (old.hasNext()) old.next().setTrashed(true);
+  const file = folder.createFile(blob);
+  const out = { name: name, url: file.getUrl() };
+  if (withData) out.data = Utilities.base64Encode(blob.getBytes());
+  return out;
+}
