@@ -286,6 +286,8 @@
 <div class="loading" id="loading"><div class="spin"></div></div>
 
 <script>
+// written without a literal slash-star: Apps Script treats it as a comment start inside scripts
+const ACCEPT_FILES = 'image/' + '*,application/pdf';
 const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'home', filter: 'all', editing: null, existingAtt: [], removeAtt: [] };
 const $ = id => document.getElementById(id);
 const I18N = {
@@ -653,7 +655,7 @@ async function openDetail(prNo) {
       ${p.payment_slips.length ? '<div class="att">' + p.payment_slips.map(x => `<span style="display:inline-flex;align-items:center"><a href="${esc(x.url)}" target="_blank">🧾 ${esc(String(x.name).replace(/^SLIP_/, ''))}</a>${p.canSlip ? `<button class="btn ghost" style="min-height:0;padding:0 6px;margin-top:6px" onclick="removeSlip('${esc(x.id)}')">×</button>` : ''}</span>`).join('') + '</div>'
         + (p.paid_at ? `<div class="small muted" style="margin-top:6px">${t('paidAt')}: ${esc(String(p.paid_at).slice(0, 16))}</div>` : '')
         : `<div class="small muted">${t('noSlip')}</div>`}
-      ${p.canSlip ? `<label>${t('slipAdd')}</label><input id="s-files" type="file" accept="image/*,application/pdf" multiple>
+      ${p.canSlip ? `<label>${t('slipAdd')}</label><input id="s-files" type="file" accept="${ACCEPT_FILES}" multiple>
         <button class="btn primary block" style="margin-top:10px" onclick="uploadSlips()">${t('slipUpload')}</button>` : ''}
     </div>` : ''}
     <h2 style="margin-top:14px">${t('history')}</h2>
@@ -770,11 +772,11 @@ async function openAdv(no) {
         <div class="grow"><label>${t('amount')}</label><input id="e-amount" type="number" inputmode="decimal"></div></div>
       <label>${t('advCat')}</label><select id="e-cat">${a.categories.map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <label>${t('advDesc')}</label><input id="e-desc">
-      <label>${t('advReceiptLbl')}</label><input id="e-files" type="file" accept="image/*,application/pdf" multiple>
+      <label>${t('advReceiptLbl')}</label><input id="e-files" type="file" accept="${ACCEPT_FILES}" multiple>
       <button class="btn primary block" style="margin-top:10px" onclick="advAddLine()">${t('advSaveExp')}</button>
     </div>` : ''}
     ${act.includes('pay') ? `<div class="slipbox"><h2 style="margin:0 0 4px">💸 ${t('advPayTitle')}</h2>
-      <label>${t('slipAdd')}</label><input id="p-files" type="file" accept="image/*,application/pdf" multiple></div>` : ''}
+      <label>${t('slipAdd')}</label><input id="p-files" type="file" accept="${ACCEPT_FILES}" multiple></div>` : ''}
     <h2 style="margin-top:14px">${t('history')}</h2>
     <div class="timeline">${a.log.map(l => `<div><b>${esc(l.action)}</b> · ${esc(l.actor)}<br><span class="muted">${esc(l.time)}${l.note ? ' · ' + esc(l.note) : ''}</span></div>`).join('')}</div>
     <div style="margin-top:14px">
