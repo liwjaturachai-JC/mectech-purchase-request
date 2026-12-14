@@ -267,7 +267,7 @@
       <p class="small muted" data-t="advFlow"></p>
       <div class="row">
         <button class="btn ghost grow" onclick="advGo()" data-t="cancel"></button>
-        <button class="btn primary grow" onclick="advSubmit()" data-t="submit"></button>
+        <button class="btn primary grow" onclick="advSubmit()" data-t="advSaveBtn"></button>
       </div>
     </div>
   </section>
@@ -293,14 +293,14 @@ const $ = id => document.getElementById(id);
 const I18N = {
   th: {
     navAdv: 'เงินทดรอง', advTitle: 'เงินทดรอง (Advance)', advSub: 'เบิกเงินล่วงหน้า บันทึกค่าใช้จ่าย และเคลียร์ยอด', advNewBtn: 'ขอเบิก',
-    advNewTitle: 'ขอเบิกเงินทดรอง', advPurpose: 'วัตถุประสงค์ *', advPurposePh: 'เช่น ค่าใช้จ่ายหน้างาน โครงการ ABC', advAmount: 'จำนวนเงินที่ขอเบิก (บาท) *',
-    advFlow: 'ขั้นตอน: ขอเบิก → หัวหน้า/ผู้จัดการอนุมัติ → บัญชี/จัดซื้อโอนเงิน → บันทึกค่าใช้จ่ายพร้อมใบเสร็จ → ส่งเคลียร์ → ตรวจเคลียร์',
+    advNewTitle: 'บันทึกเบิกเงินทดรอง', advPurpose: 'วัตถุประสงค์ *', advPurposePh: 'เช่น ค่าใช้จ่ายหน้างาน โครงการ ABC', advAmount: 'จำนวนเงินที่เบิก (บาท) *',
+    advFlow: 'ไม่ต้องรออนุมัติ ระบบส่งแจ้งเตือนถึงผู้ตรวจสอบทันที → บันทึกค่าใช้จ่ายพร้อมรูปสินค้า/อัปเดต และสลิปการจ่ายเงิน → ส่งเคลียร์ → ผู้ตรวจสอบยืนยัน', advSaveBtn: 'บันทึกและแจ้งผู้ตรวจสอบ', advNotified: 'บันทึกแล้ว ส่งแจ้งเตือนถึงผู้ตรวจสอบแล้ว', advPhotoLbl: '📷 รูปสินค้า / อัปเดตงาน', advSlipLbl: '🧾 สลิปการจ่ายเงิน', advPhoto: 'รูป', advSlip: 'สลิป',
     cancel: 'ยกเลิก', advEmpty: 'ยังไม่มีใบเบิกเงินทดรอง', advSpent: 'ใช้ไป', advBalance: 'คงเหลือ (ต้องคืน)', advOwe: 'ใช้เกิน (บริษัทต้องจ่ายเพิ่ม)',
     advAmountShort: 'ยอดเบิก', advPaidAt: 'โอนเงินเมื่อ', advPaySlip: 'สลิปโอนเงินทดรอง', advExpenses: 'รายการค่าใช้จ่าย', advDate: 'วันที่',
     advDesc: 'รายละเอียด', advReceipt: 'ใบเสร็จ', advNoExp: 'ยังไม่มีรายการค่าใช้จ่าย', advAddExp: 'บันทึกค่าใช้จ่าย', advCat: 'หมวด',
     advReceiptLbl: 'รูปใบเสร็จ / บิล', advSaveExp: 'บันทึกรายการ', advPayTitle: 'โอนเงินทดรอง', advPayBtn: 'ยืนยันโอนเงินแล้ว',
     advSubmitClear: 'ส่งเคลียร์เงินทดรอง', advReturn: 'ตีกลับให้แก้', advClearBtn: 'ยืนยันเคลียร์แล้ว', advExpSaved: 'บันทึกค่าใช้จ่ายแล้ว',
-    advDelConfirm: 'กดลบอีกครั้งเพื่อยืนยัน', st_paid: 'จ่ายแล้ว กำลังใช้', st_clearing: 'รอตรวจเคลียร์', st_cleared: 'เคลียร์แล้ว',
+    advDelConfirm: 'กดลบอีกครั้งเพื่อยืนยัน', st_paid: 'กำลังใช้จ่าย', st_clearing: 'รอตรวจเคลียร์', st_cleared: 'เคลียร์แล้ว',
     af_all: 'ทั้งหมด', af_queue: 'รอฉัน', af_mine: 'ของฉัน', af_active: 'ยังไม่เคลียร์', af_cleared: 'เคลียร์แล้ว',
     iItemPick: '— เลือกสินค้า * —', iItemOtherOpt: 'อื่นๆ (พิมพ์เอง)', iItemOther: 'พิมพ์ชื่อสินค้า *',
     fDept: 'แผนก *', fDeptShort: 'แผนก', fDeptPick: '— เลือกแผนก —', fJobPh: 'เช่น J-2026-015',
@@ -338,14 +338,14 @@ const I18N = {
   },
   en: {
     navAdv: 'Advance', advTitle: 'Cash advance', advSub: 'Request an advance, record expenses and clear the balance', advNewBtn: 'Request',
-    advNewTitle: 'Request a cash advance', advPurpose: 'Purpose *', advPurposePh: 'e.g. site expenses for project ABC', advAmount: 'Amount requested (THB) *',
-    advFlow: 'Flow: request → lead/manager approve → accounting/purchasing pays → record expenses with receipts → submit for clearance → cleared',
+    advNewTitle: 'Record a cash advance', advPurpose: 'Purpose *', advPurposePh: 'e.g. site expenses for project ABC', advAmount: 'Advance amount (THB) *',
+    advFlow: 'No approval needed: reviewers get a notice right away → record expenses with product/progress photos and payment slips → submit for clearance → reviewer confirms', advSaveBtn: 'Save and notify reviewers', advNotified: 'Saved, reviewers notified', advPhotoLbl: '📷 Product / progress photo', advSlipLbl: '🧾 Payment slip', advPhoto: 'Photo', advSlip: 'Slip',
     cancel: 'Cancel', advEmpty: 'No cash advances yet', advSpent: 'Spent', advBalance: 'Balance (to return)', advOwe: 'Over-spent (company owes)',
     advAmountShort: 'Advance', advPaidAt: 'Paid at', advPaySlip: 'Advance transfer slip', advExpenses: 'Expenses', advDate: 'Date',
     advDesc: 'Description', advReceipt: 'Receipt', advNoExp: 'No expenses yet', advAddExp: 'Add an expense', advCat: 'Category',
     advReceiptLbl: 'Receipt / bill photo', advSaveExp: 'Save expense', advPayTitle: 'Pay the advance', advPayBtn: 'Confirm paid',
     advSubmitClear: 'Submit for clearance', advReturn: 'Return for fixes', advClearBtn: 'Confirm cleared', advExpSaved: 'Expense saved',
-    advDelConfirm: 'Tap remove again to confirm', st_paid: 'Paid, spending', st_clearing: 'Waiting for clearance', st_cleared: 'Cleared',
+    advDelConfirm: 'Tap remove again to confirm', st_paid: 'Spending', st_clearing: 'Waiting for clearance', st_cleared: 'Cleared',
     af_all: 'All', af_queue: 'Waiting for me', af_mine: 'Mine', af_active: 'Not cleared', af_cleared: 'Cleared',
     iItemPick: '— Choose item * —', iItemOtherOpt: 'Other (type it)', iItemOther: 'Type the item name *',
     fDept: 'Department *', fDeptShort: 'Department', fDeptPick: '— Choose department —', fJobPh: 'e.g. J-2026-015',
@@ -738,8 +738,8 @@ function advNew() {
 }
 async function advSubmit() {
   const r = await call('advSave', { department: $('a-dept').value, job_id: $('a-job').value, purpose: $('a-purpose').value, amount: $('a-amount').value, needed_by: $('a-needed').value });
-  toast(r.adv_no + ': ' + t('submitted'));
-  await load(); await advGo();
+  toast(r.adv_no + ': ' + t('advNotified'));
+  await load(); await advGo(); openAdv(r.adv_no);
 }
 let ADVCUR = null;
 async function openAdv(no) {
@@ -762,6 +762,8 @@ async function openAdv(no) {
     ${paidish ? `<h2 style="margin-top:14px">${t('advExpenses')}</h2>
       ${a.items.length ? `<table class="items"><tr><th>${t('advDate')}</th><th>${t('advDesc')}</th><th class="n">${t('amount')}</th></tr>
         ${a.items.map(i => `<tr><td>${esc(i.date)}</td><td>${esc(i.description)}<div class="small muted">${esc(i.category)}</div>
+          ${i.photos.map((x, n) => `<a class="small" href="${esc(x.url)}" target="_blank">📷 ${t('advPhoto')} ${n + 1}</a> `).join('')}
+          ${i.slips.map((x, n) => `<a class="small" href="${esc(x.url)}" target="_blank">🧾 ${t('advSlip')} ${n + 1}</a> `).join('')}
           ${i.receipts.map(x => `<a class="small" href="${esc(x.url)}" target="_blank">📎 ${t('advReceipt')}</a> `).join('')}
           ${act.includes('addItem') ? `<a class="small" href="#" style="color:var(--bad)" onclick="advDelLine(${i.line});return false">× ${t('removeMember')}</a>` : ''}</td>
           <td class="n">${money(i.amount)}</td></tr>`).join('')}
@@ -772,7 +774,8 @@ async function openAdv(no) {
         <div class="grow"><label>${t('amount')}</label><input id="e-amount" type="number" inputmode="decimal"></div></div>
       <label>${t('advCat')}</label><select id="e-cat">${a.categories.map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <label>${t('advDesc')}</label><input id="e-desc">
-      <label>${t('advReceiptLbl')}</label><input id="e-files" type="file" accept="${ACCEPT_FILES}" multiple>
+      <label>${t('advPhotoLbl')}</label><input id="e-photos" type="file" accept="${ACCEPT_FILES}" multiple>
+      <label>${t('advSlipLbl')}</label><input id="e-slips" type="file" accept="${ACCEPT_FILES}" multiple>
       <button class="btn primary block" style="margin-top:10px" onclick="advAddLine()">${t('advSaveExp')}</button>
     </div>` : ''}
     ${act.includes('pay') ? `<div class="slipbox"><h2 style="margin:0 0 4px">💸 ${t('advPayTitle')}</h2>
@@ -801,9 +804,12 @@ async function advDo(action) {
   closeDetail(); await load(); await advGo();
 }
 async function advAddLine() {
-  let files;
-  try { files = await Promise.all([...$('e-files').files].map(fileToB64)); } catch (e) { return toast(e.message); }
-  await call('advItem', { adv_no: ADVCUR.adv_no, date: $('e-date').value, amount: $('e-amount').value, category: $('e-cat').value, description: $('e-desc').value, files });
+  let photos, slips;
+  try {
+    photos = await Promise.all([...$('e-photos').files].map(fileToB64));
+    slips = await Promise.all([...$('e-slips').files].map(fileToB64));
+  } catch (e) { return toast(e.message); }
+  await call('advItem', { adv_no: ADVCUR.adv_no, date: $('e-date').value, amount: $('e-amount').value, category: $('e-cat').value, description: $('e-desc').value, photos, slips });
   toast(t('advExpSaved')); await openAdv(ADVCUR.adv_no); S.adv = await call('advList'); renderAdv();
 }
 let _lineArmed = 0;
