@@ -77,6 +77,11 @@
   .s-rejected,.s-cancelled{background:#fee2e2;color:#b91c1c}
   .s-ordered{background:#dbeafe;color:#1d4ed8}
   .s-received{background:#ccfbf1;color:#0f766e}
+  .s-paid{background:#ede9fe;color:#6d28d9} .s-clearing{background:#fef3c7;color:#b45309} .s-cleared{background:#ccfbf1;color:#0f766e}
+  .advsum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+  .advsum div{background:var(--soft);border-radius:14px;padding:10px;text-align:center}
+  .advsum b{display:block;font-size:17px} .advsum span{font-size:11px;color:var(--muted)}
+  .neg{color:var(--bad)!important}
   .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:none}
   .chip{border:1.5px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;white-space:nowrap;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s}
   .chip.on{background:var(--grad);color:#fff;border-color:transparent;box-shadow:0 4px 12px rgba(30,58,138,.25)}
@@ -123,6 +128,7 @@
   <symbol id="i-trend" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></symbol>
   <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
   <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 2-1.6L21 7H6"/></symbol>
+ <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.2"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
 </svg>
 
@@ -235,12 +241,43 @@
     <div class="chips" id="chips"></div>
     <div class="card"><div class="list" id="allList"></div></div>
   </section>
+  <!-- ADVANCE LIST -->
+  <section id="v-adv" class="hide">
+    <div class="card">
+      <div class="row"><div class="grow"><h2 style="margin:0" data-t="advTitle"></h2><div class="small muted" data-t="advSub"></div></div>
+        <button class="btn primary" onclick="advNew()">+ <span data-t="advNewBtn"></span></button></div>
+    </div>
+    <div class="chips" id="advChips"></div>
+    <div class="card"><div class="list" id="advList"></div></div>
+  </section>
+
+  <!-- ADVANCE FORM -->
+  <section id="v-advform" class="hide">
+    <div class="card">
+      <h2 data-t="advNewTitle"></h2>
+      <div class="row">
+        <div class="grow"><label data-t="fDept"></label><select id="a-dept"></select></div>
+        <div class="grow"><label>Job ID</label><input id="a-job" data-tp="fJobPh"></div>
+      </div>
+      <label data-t="advPurpose"></label><textarea id="a-purpose" data-tp="advPurposePh"></textarea>
+      <div class="row">
+        <div class="grow"><label data-t="advAmount"></label><input id="a-amount" type="number" inputmode="decimal"></div>
+        <div class="grow"><label data-t="fNeeded"></label><input id="a-needed" type="date"></div>
+      </div>
+      <p class="small muted" data-t="advFlow"></p>
+      <div class="row">
+        <button class="btn ghost grow" onclick="advGo()" data-t="cancel"></button>
+        <button class="btn primary grow" onclick="advSubmit()" data-t="submit"></button>
+      </div>
+    </div>
+  </section>
 </main>
 
 <nav class="tabs hide" id="tabs">
   <button data-v="home" onclick="go('home')"><svg class="ic"><use href="#i-home"/></svg><span data-t="navHome">หน้าแรก</span></button>
   <button data-v="queue" onclick="go('list','queue')"><svg class="ic"><use href="#i-check"/></svg><span data-t="navQueue">อนุมัติ</span><span class="dot hide" id="qDot"></span></button>
   <button data-v="list" onclick="go('list')"><svg class="ic"><use href="#i-list"/></svg><span data-t="navAll">ทั้งหมด</span></button>
+  <button data-v="adv" onclick="advGo()"><svg class="ic"><use href="#i-wallet"/></svg><span data-t="navAdv"></span><span class="dot hide" id="aDot"></span></button>
 </nav>
 <button data-v="form" class="fab hide" id="fab" onclick="newForm()"><svg class="ic"><use href="#i-plus"/></svg><span data-t="navNew">ขอซื้อ</span></button>
 
@@ -253,6 +290,16 @@ const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'ho
 const $ = id => document.getElementById(id);
 const I18N = {
   th: {
+    navAdv: 'เงินทดรอง', advTitle: 'เงินทดรอง (Advance)', advSub: 'เบิกเงินล่วงหน้า บันทึกค่าใช้จ่าย และเคลียร์ยอด', advNewBtn: 'ขอเบิก',
+    advNewTitle: 'ขอเบิกเงินทดรอง', advPurpose: 'วัตถุประสงค์ *', advPurposePh: 'เช่น ค่าใช้จ่ายหน้างาน โครงการ ABC', advAmount: 'จำนวนเงินที่ขอเบิก (บาท) *',
+    advFlow: 'ขั้นตอน: ขอเบิก → หัวหน้า/ผู้จัดการอนุมัติ → บัญชี/จัดซื้อโอนเงิน → บันทึกค่าใช้จ่ายพร้อมใบเสร็จ → ส่งเคลียร์ → ตรวจเคลียร์',
+    cancel: 'ยกเลิก', advEmpty: 'ยังไม่มีใบเบิกเงินทดรอง', advSpent: 'ใช้ไป', advBalance: 'คงเหลือ (ต้องคืน)', advOwe: 'ใช้เกิน (บริษัทต้องจ่ายเพิ่ม)',
+    advAmountShort: 'ยอดเบิก', advPaidAt: 'โอนเงินเมื่อ', advPaySlip: 'สลิปโอนเงินทดรอง', advExpenses: 'รายการค่าใช้จ่าย', advDate: 'วันที่',
+    advDesc: 'รายละเอียด', advReceipt: 'ใบเสร็จ', advNoExp: 'ยังไม่มีรายการค่าใช้จ่าย', advAddExp: 'บันทึกค่าใช้จ่าย', advCat: 'หมวด',
+    advReceiptLbl: 'รูปใบเสร็จ / บิล', advSaveExp: 'บันทึกรายการ', advPayTitle: 'โอนเงินทดรอง', advPayBtn: 'ยืนยันโอนเงินแล้ว',
+    advSubmitClear: 'ส่งเคลียร์เงินทดรอง', advReturn: 'ตีกลับให้แก้', advClearBtn: 'ยืนยันเคลียร์แล้ว', advExpSaved: 'บันทึกค่าใช้จ่ายแล้ว',
+    advDelConfirm: 'กดลบอีกครั้งเพื่อยืนยัน', st_paid: 'จ่ายแล้ว กำลังใช้', st_clearing: 'รอตรวจเคลียร์', st_cleared: 'เคลียร์แล้ว',
+    af_all: 'ทั้งหมด', af_queue: 'รอฉัน', af_mine: 'ของฉัน', af_active: 'ยังไม่เคลียร์', af_cleared: 'เคลียร์แล้ว',
     iItemPick: '— เลือกสินค้า * —', iItemOtherOpt: 'อื่นๆ (พิมพ์เอง)', iItemOther: 'พิมพ์ชื่อสินค้า *',
     fDept: 'แผนก *', fDeptShort: 'แผนก', fDeptPick: '— เลือกแผนก —', fJobPh: 'เช่น J-2026-015',
     slipTitle: 'สลิปการโอนจ่าย', noSlip: 'ยังไม่มีสลิป', slipAdd: 'แนบรูปสลิป / PDF', slipUpload: 'อัปโหลดสลิป', slipPick: 'กรุณาเลือกไฟล์สลิปก่อน',
@@ -288,6 +335,16 @@ const I18N = {
     st_rejected: 'ไม่อนุมัติ', st_ordered: 'สั่งซื้อแล้ว', st_received: 'รับของแล้ว', st_cancelled: 'ยกเลิก',
   },
   en: {
+    navAdv: 'Advance', advTitle: 'Cash advance', advSub: 'Request an advance, record expenses and clear the balance', advNewBtn: 'Request',
+    advNewTitle: 'Request a cash advance', advPurpose: 'Purpose *', advPurposePh: 'e.g. site expenses for project ABC', advAmount: 'Amount requested (THB) *',
+    advFlow: 'Flow: request → lead/manager approve → accounting/purchasing pays → record expenses with receipts → submit for clearance → cleared',
+    cancel: 'Cancel', advEmpty: 'No cash advances yet', advSpent: 'Spent', advBalance: 'Balance (to return)', advOwe: 'Over-spent (company owes)',
+    advAmountShort: 'Advance', advPaidAt: 'Paid at', advPaySlip: 'Advance transfer slip', advExpenses: 'Expenses', advDate: 'Date',
+    advDesc: 'Description', advReceipt: 'Receipt', advNoExp: 'No expenses yet', advAddExp: 'Add an expense', advCat: 'Category',
+    advReceiptLbl: 'Receipt / bill photo', advSaveExp: 'Save expense', advPayTitle: 'Pay the advance', advPayBtn: 'Confirm paid',
+    advSubmitClear: 'Submit for clearance', advReturn: 'Return for fixes', advClearBtn: 'Confirm cleared', advExpSaved: 'Expense saved',
+    advDelConfirm: 'Tap remove again to confirm', st_paid: 'Paid, spending', st_clearing: 'Waiting for clearance', st_cleared: 'Cleared',
+    af_all: 'All', af_queue: 'Waiting for me', af_mine: 'Mine', af_active: 'Not cleared', af_cleared: 'Cleared',
     iItemPick: '— Choose item * —', iItemOtherOpt: 'Other (type it)', iItemOther: 'Type the item name *',
     fDept: 'Department *', fDeptShort: 'Department', fDeptPick: '— Choose department —', fJobPh: 'e.g. J-2026-015',
     slipTitle: 'Payment slip', noSlip: 'No slip yet', slipAdd: 'Attach slip photo / PDF', slipUpload: 'Upload slip', slipPick: 'Please choose a slip file first',
@@ -358,7 +415,7 @@ function call(action, payload) {
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3200); }
 
 function showOnly(id) {
-  ['v-login', 'v-home', 'v-form', 'v-list'].forEach(v => $(v).classList.toggle('hide', v !== id));
+  ['v-login', 'v-home', 'v-form', 'v-list', 'v-adv', 'v-advform'].forEach(v => $(v).classList.toggle('hide', v !== id));
   window.scrollTo(0, 0);
 }
 
@@ -410,6 +467,7 @@ async function load() {
   $('t-spend').textContent = Number(d.stats.spendThisMonth).toLocaleString('th-TH', { maximumFractionDigits: 0 });
   $('t-receive').textContent = d.stats.waitingReceive;
   $('qDot').textContent = d.stats.myQueue; $('qDot').classList.toggle('hide', !d.stats.myQueue);
+  $('aDot').textContent = d.advQueue || 0; $('aDot').classList.toggle('hide', !d.advQueue);
   $('sheetLink').href = d.sheetUrl;
   const staff = d.user.roles.some(r => ['lead', 'manager', 'purchasing', 'admin'].includes(r));
   $('reportCard').classList.toggle('hide', !staff);
@@ -642,6 +700,116 @@ let _cancelArmed = 0;
 function confirmInline() { // two taps instead of a browser dialog
   if (Date.now() - _cancelArmed < 4000) return true;
   _cancelArmed = Date.now(); toast(t('confirmCancel')); return false;
+}
+
+// ---------- cash advance
+S.advFilter = 'all'; S.adv = [];
+const ADV_FILTERS = ['all', 'queue', 'mine', 'active', 'cleared'];
+async function advGo() {
+  S.view = 'adv'; showOnly('v-adv'); $('fab').classList.add('hide');
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'adv'));
+  S.adv = await call('advList');
+  renderAdv();
+}
+function renderAdv() {
+  $('advChips').innerHTML = ADV_FILTERS.map(k => `<span class="chip ${S.advFilter === k ? 'on' : ''}" onclick="S.advFilter='${k}';renderAdv()">${t('af_' + k)}</span>`).join('');
+  const me = S.data.user.email, f = S.advFilter;
+  const rows = S.adv.filter(a => {
+    if (f === 'queue') return a.actions.some(x => ['approve', 'pay', 'clear', 'addItem'].includes(x));
+    if (f === 'mine') return String(a.requester_email).toLowerCase() === me;
+    if (f === 'active') return ['approved', 'paid', 'clearing'].includes(a.status);
+    if (f === 'cleared') return a.status === 'cleared';
+    return true;
+  });
+  $('advList').innerHTML = rows.length ? rows.map(a => `<div class="pr" onclick="openAdv('${esc(a.adv_no)}')">
+    <div class="ico"><svg class="ic"><use href="#i-wallet"/></svg></div>
+    <div class="grow"><div class="t">${esc(a.purpose)}</div>
+      <div class="small muted">${esc(a.adv_no)} · ${esc(a.requester_name)} · ${esc(String(a.created_at).slice(0, 10))}</div>
+      <div class="small muted">${esc(a.department)}${a.job_id ? ' · Job ' + esc(a.job_id) : ''}${['paid', 'clearing', 'cleared'].includes(a.status) ? ' · ' + t('advSpent') + ' ' + money(a.spent) : ''}</div></div>
+    <div style="text-align:right"><div class="amt">${money(a.amount)}</div><div><span class="badge s-${a.status}">${esc(t('st_' + a.status))}</span></div></div>
+  </div>`).join('') : '<div class="empty">' + t('advEmpty') + '</div>';
+}
+function advNew() {
+  $('a-dept').innerHTML = `<option value="">${t('fDeptPick')}</option>` + (S.data.departments || []).map(d => `<option>${esc(d)}</option>`).join('');
+  ['a-job', 'a-purpose', 'a-amount', 'a-needed'].forEach(i => $(i).value = '');
+  S.view = 'advform'; showOnly('v-advform');
+}
+async function advSubmit() {
+  const r = await call('advSave', { department: $('a-dept').value, job_id: $('a-job').value, purpose: $('a-purpose').value, amount: $('a-amount').value, needed_by: $('a-needed').value });
+  toast(r.adv_no + ': ' + t('submitted'));
+  await load(); await advGo();
+}
+let ADVCUR = null;
+async function openAdv(no) {
+  const a = ADVCUR = await call('advGet', { adv_no: no });
+  const act = a.actions, paidish = ['paid', 'clearing', 'cleared'].includes(a.status);
+  $('detailBody').innerHTML = `
+    <div class="row"><div class="grow"><div class="small muted">${esc(a.adv_no)} · ${t('advTitle')}</div><h2 style="margin:2px 0">${esc(a.purpose)}</h2></div>
+      <button class="btn ghost" onclick="closeDetail()">${t('close')}</button></div>
+    <span class="badge s-${a.status}">${esc(t('st_' + a.status))}</span>
+    ${a.note ? `<p style="color:var(--bad)">${t('noteLbl')}: ${esc(a.note)}</p>` : ''}
+    <p class="small">${t('requester')}: <b>${esc(a.requester_name)}</b> · ${esc(String(a.created_at).slice(0, 16))}<br>
+      ${t('fDeptShort')}: <b>${esc(a.department)}</b>${a.job_id ? ' · Job ID: <b>' + esc(a.job_id) + '</b>' : ''}${a.needed_by ? '<br>' + t('fNeeded') + ': ' + esc(a.needed_by) : ''}
+      ${a.paid_at ? '<br>' + t('advPaidAt') + ': ' + esc(a.paid_at.slice(0, 16)) : ''}</p>
+    <div class="advsum">
+      <div><b>${money(a.amount)}</b><span>${t('advAmountShort')}</span></div>
+      <div><b>${money(a.spent)}</b><span>${t('advSpent')}</span></div>
+      <div><b class="${a.balance < 0 ? 'neg' : ''}">${money(a.balance)}</b><span>${a.balance < 0 ? t('advOwe') : t('advBalance')}</span></div>
+    </div>
+    ${a.pay_slips.length ? '<div class="small muted">' + t('advPaySlip') + '</div><div class="att">' + a.pay_slips.map(x => `<a href="${esc(x.url)}" target="_blank">🧾 ${esc(String(x.name).replace(/^PAY_/, ''))}</a>`).join('') + '</div>' : ''}
+    ${paidish ? `<h2 style="margin-top:14px">${t('advExpenses')}</h2>
+      ${a.items.length ? `<table class="items"><tr><th>${t('advDate')}</th><th>${t('advDesc')}</th><th class="n">${t('amount')}</th></tr>
+        ${a.items.map(i => `<tr><td>${esc(i.date)}</td><td>${esc(i.description)}<div class="small muted">${esc(i.category)}</div>
+          ${i.receipts.map(x => `<a class="small" href="${esc(x.url)}" target="_blank">📎 ${t('advReceipt')}</a> `).join('')}
+          ${act.includes('addItem') ? `<a class="small" href="#" style="color:var(--bad)" onclick="advDelLine(${i.line});return false">× ${t('removeMember')}</a>` : ''}</td>
+          <td class="n">${money(i.amount)}</td></tr>`).join('')}
+        <tr><td colspan="2"><b>${t('total')}</b></td><td class="n"><b>${money(a.spent)}</b></td></tr></table>` : `<div class="small muted">${t('advNoExp')}</div>`}` : ''}
+    ${act.includes('addItem') ? `<div class="slipbox">
+      <h2 style="margin:0 0 4px">➕ ${t('advAddExp')}</h2>
+      <div class="row"><div class="grow"><label>${t('advDate')}</label><input id="e-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+        <div class="grow"><label>${t('amount')}</label><input id="e-amount" type="number" inputmode="decimal"></div></div>
+      <label>${t('advCat')}</label><select id="e-cat">${a.categories.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+      <label>${t('advDesc')}</label><input id="e-desc">
+      <label>${t('advReceiptLbl')}</label><input id="e-files" type="file" accept="image/*,application/pdf" multiple>
+      <button class="btn primary block" style="margin-top:10px" onclick="advAddLine()">${t('advSaveExp')}</button>
+    </div>` : ''}
+    ${act.includes('pay') ? `<div class="slipbox"><h2 style="margin:0 0 4px">💸 ${t('advPayTitle')}</h2>
+      <label>${t('slipAdd')}</label><input id="p-files" type="file" accept="image/*,application/pdf" multiple></div>` : ''}
+    <h2 style="margin-top:14px">${t('history')}</h2>
+    <div class="timeline">${a.log.map(l => `<div><b>${esc(l.action)}</b> · ${esc(l.actor)}<br><span class="muted">${esc(l.time)}${l.note ? ' · ' + esc(l.note) : ''}</span></div>`).join('')}</div>
+    <div style="margin-top:14px">
+      ${act.some(x => ['approve', 'reject', 'clear', 'return'].includes(x)) ? `<label>${t('noteLbl')}</label><textarea id="ad-note"></textarea>` : ''}
+      <div class="row" style="margin-top:10px">
+        ${act.includes('reject') ? `<button class="btn bad grow" onclick="advDo('reject')">${t('reject')}</button>` : ''}
+        ${act.includes('approve') ? `<button class="btn ok grow" onclick="advDo('approve')">${t('approve')}</button>` : ''}
+        ${act.includes('pay') ? `<button class="btn primary grow" onclick="advDo('pay')">${t('advPayBtn')}</button>` : ''}
+        ${act.includes('submitClear') ? `<button class="btn primary grow" onclick="advDo('submitClear')">${t('advSubmitClear')}</button>` : ''}
+        ${act.includes('return') ? `<button class="btn bad grow" onclick="advDo('return')">${t('advReturn')}</button>` : ''}
+        ${act.includes('clear') ? `<button class="btn ok grow" onclick="advDo('clear')">${t('advClearBtn')}</button>` : ''}
+        ${act.includes('cancel') ? `<button class="btn ghost grow" style="color:var(--bad)" onclick="advDo('cancel')">${t('cancelPr')}</button>` : ''}
+      </div></div>`;
+  $('detail').classList.add('open');
+}
+async function advDo(action) {
+  if (action === 'cancel' && !confirmInline()) return;
+  let files = [];
+  if (action === 'pay') { try { files = await Promise.all([...$('p-files').files].map(fileToB64)); } catch (e) { return toast(e.message); } }
+  const r = await call('advAct', { adv_no: ADVCUR.adv_no, action, note: $('ad-note') ? $('ad-note').value : '', files });
+  toast(`${r.adv_no}: ${t('st_' + r.status)}`);
+  closeDetail(); await load(); await advGo();
+}
+async function advAddLine() {
+  let files;
+  try { files = await Promise.all([...$('e-files').files].map(fileToB64)); } catch (e) { return toast(e.message); }
+  await call('advItem', { adv_no: ADVCUR.adv_no, date: $('e-date').value, amount: $('e-amount').value, category: $('e-cat').value, description: $('e-desc').value, files });
+  toast(t('advExpSaved')); await openAdv(ADVCUR.adv_no); S.adv = await call('advList'); renderAdv();
+}
+let _lineArmed = 0;
+async function advDelLine(line) {
+  if (_lineArmed !== line) { _lineArmed = line; return toast(t('advDelConfirm')); }
+  _lineArmed = 0;
+  await call('advItem', { adv_no: ADVCUR.adv_no, removeLine: line });
+  await openAdv(ADVCUR.adv_no); S.adv = await call('advList'); renderAdv();
 }
 
 async function downloadXlsx() {

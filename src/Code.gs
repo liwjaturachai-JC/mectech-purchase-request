@@ -50,11 +50,15 @@ const STATUS_TH = {
   ordered: 'สั่งซื้อแล้ว',
   received: 'รับของแล้ว',
   cancelled: 'ยกเลิก',
+  paid: 'จ่ายเงินแล้ว (กำลังใช้จ่าย)',
+  clearing: 'รอตรวจเคลียร์',
+  cleared: 'เคลียร์แล้ว',
 };
 
 const STATUS_EN = {
   draft: 'Draft', pending_lead: 'Waiting for team lead', pending_manager: 'Waiting for manager',
   approved: 'Approved', rejected: 'Rejected', ordered: 'Ordered', received: 'Received', cancelled: 'Cancelled',
+  paid: 'Paid out (spending)', clearing: 'Waiting for clearance', cleared: 'Cleared',
 };
 
 /** "ไทย / English" status label for emails and the Statement sheet. */
@@ -169,6 +173,11 @@ function api(action, payload, token) {
       case 'save': return ok_(saveRequest_(user, payload));
       case 'act': return ok_(act_(user, payload));
       case 'slip': return ok_(saveSlips_(user, payload));
+      case 'advList': return ok_(advList_(user));
+      case 'advGet': return ok_(advGet_(user, payload.adv_no));
+      case 'advSave': return ok_(advSave_(user, payload));
+      case 'advAct': return ok_(advAct_(user, payload));
+      case 'advItem': return ok_(advItem_(user, payload));
       case 'member': return ok_(decideMember_(user, payload));
       case 'exportXlsx':
         if (!canSeeAll_(user)) throw new Error('ไม่มีสิทธิ์ดาวน์โหลด / Not allowed to download');
@@ -453,6 +462,7 @@ function bootstrap_(user) {
     statusLabels: STATUS_TH,
     requests: reqs,
     stats: stats,
+    advQueue: advQueueCount_(user),
     pendingUsers: has_(user, 'admin') ? pendingUsers_() : [],
     members: has_(user, 'admin') ? getUsers_().map(publicUser_) : [],
   };
@@ -907,4 +917,299 @@ function exportXlsx_(withData) {
   const out = { name: name, url: file.getUrl() };
   if (withData) out.data = Utilities.base64Encode(blob.getBytes());
   return out;
+}
+
+// ================================================================ Cash advance (เงินทดรอง)
+//
+// Flow: ขอเบิก (pending_lead → pending_manager when ≥ THRESHOLD) → approved → paid (purchasing/accounting
+// transfers money and attaches the slip) → the requester records each expense with a receipt →
+// submits for clearance (clearing) → purchasing checks and marks cleared (or returns it for fixes).
+
+const ADV = { MAIN: 'Advances', ITEMS: 'Advance Items', STMT: 'Advance Statement' };
+const ADV_HEADERS = {
+  'Advances': ['adv_no', 'created_at', 'requester_email', 'requester_name', 'department', 'job_id', 'purpose',
+    'needed_by', 'amount', 'status', 'lead_email', 'lead_at', 'manager_email', 'manager_at', 'paid_by', 'paid_at',
+    'pay_slips', 'spent', 'balance', 'submitted_at', 'cleared_by', 'cleared_at', 'note', 'updated_at'],
+  'Advance Items': ['adv_no', 'line', 'date', 'description', 'category', 'amount', 'receipts', 'created_at'],
+};
+const ADV_CATEGORIES = ['ค่าเดินทาง / Travel', 'ค่าน้ำมัน / Fuel', 'ค่าที่พัก / Accommodation', 'ค่าอาหาร / Meals',
+  'วัสดุอุปกรณ์ / Materials', 'ค่าขนส่ง / Freight', 'ค่าบริการ / Services', 'อื่นๆ / Other'];
+
+function advSheet_(name) {
+  const ss = ss_();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    if (ADV_HEADERS[name]) {
+      sh.getRange(1, 1, 1, ADV_HEADERS[name].length).setValues([ADV_HEADERS[name]]).setFontWeight('bold').setBackground('#e8eefc');
+      sh.setFrozenRows(1);
+    }
+  }
+  return sh;
+}
+
+function nextAdvNo_() {
+  const ym = Utilities.formatDate(new Date(), TZ, 'yyMM');
+  const prefix = 'ADV-' + ym + '-';
+  const nums = readTable_(advSheet_(ADV.MAIN)).map(function (r) { return String(r.adv_no); })
+    .filter(function (n) { return n.indexOf(prefix) === 0; })
+    .map(function (n) { return Number(n.slice(prefix.length)) || 0; });
+  return prefix + ('000' + ((nums.length ? Math.max.apply(null, nums) : 0) + 1)).slice(-4);
+}
+
+function findAdv_(no) {
+  const r = readTable_(advSheet_(ADV.MAIN)).filter(function (x) { return x.adv_no === no; })[0];
+  if (!r) throw new Error('ไม่พบใบเบิก / Advance not found: ' + no);
+  return r;
+}
+
+function advItems_(no) {
+  return readTable_(advSheet_(ADV.ITEMS)).filter(function (i) { return i.adv_no === no; })
+    .sort(function (a, b) { return Number(a.line) - Number(b.line); });
+}
+
+function canAdvAct_(u, r) {
+  const mine = String(r.requester_email).toLowerCase() === u.email;
+  const a = [];
+  switch (r.status) {
+    case STATUS.PENDING_LEAD:
+      if (!mine && has_(u, 'lead')) a.push('approve', 'reject');
+      if (mine) a.push('cancel');
+      break;
+    case STATUS.PENDING_MGR:
+      if (!mine && has_(u, 'manager')) a.push('approve', 'reject');
+      if (mine) a.push('cancel');
+      break;
+    case 'approved':
+      if (has_(u, 'purchasing')) a.push('pay');
+      if (mine) a.push('cancel');
+      break;
+    case 'paid':
+      if (mine) a.push('addItem', 'submitClear');
+      break;
+    case 'clearing':
+      if (has_(u, 'purchasing') && !mine) a.push('clear', 'return');
+      if (has_(u, 'admin')) { if (a.indexOf('clear') === -1) a.push('clear', 'return'); }
+      break;
+  }
+  return a;
+}
+
+function slimAdv_(r) {
+  return {
+    adv_no: r.adv_no, created_at: String(r.created_at), requester_email: r.requester_email, requester_name: r.requester_name,
+    department: String(r.department || ''), job_id: String(r.job_id || ''), purpose: r.purpose,
+    amount: Number(r.amount || 0), spent: Number(r.spent || 0), balance: Number(r.balance || 0), status: r.status,
+  };
+}
+
+function advQueueCount_(user) {
+  try {
+    return readTable_(advSheet_(ADV.MAIN)).filter(function (r) {
+      return canAdvAct_(user, r).some(function (a) { return ['approve', 'pay', 'clear'].indexOf(a) !== -1; });
+    }).length;
+  } catch (e) { return 0; }
+}
+
+function advList_(user) {
+  return readTable_(advSheet_(ADV.MAIN))
+    .filter(function (r) { return canSeeAll_(user) || String(r.requester_email).toLowerCase() === user.email; })
+    .map(function (r) { const o = slimAdv_(r); o.actions = canAdvAct_(user, r); return o; })
+    .sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+}
+
+function advGet_(user, no) {
+  const r = findAdv_(no);
+  if (!canSeeAll_(user) && String(r.requester_email).toLowerCase() !== user.email) throw new Error('ไม่มีสิทธิ์ดูรายการนี้ / Not allowed');
+  const out = slimAdv_(r);
+  Object.assign(out, {
+    needed_by: r.needed_by ? String(r.needed_by).slice(0, 10) : '', note: r.note || '',
+    lead_email: r.lead_email, lead_at: String(r.lead_at || ''), manager_email: r.manager_email, manager_at: String(r.manager_at || ''),
+    paid_by: r.paid_by, paid_at: String(r.paid_at || ''), pay_slips: parseList_(r.pay_slips),
+    submitted_at: String(r.submitted_at || ''), cleared_by: r.cleared_by, cleared_at: String(r.cleared_at || ''),
+    actions: canAdvAct_(user, r), categories: ADV_CATEGORIES,
+    items: advItems_(no).map(function (i) {
+      return { line: Number(i.line), date: String(i.date || '').slice(0, 10), description: i.description, category: i.category,
+        amount: Number(i.amount || 0), receipts: parseList_(i.receipts) };
+    }),
+    log: readTable_(sheet_(SH.LOG)).filter(function (l) { return l.pr_no === no; })
+      .map(function (l) { return { time: String(l.time), actor: l.actor, action: l.action, note: l.note }; }),
+  });
+  return out;
+}
+
+/** New advance request, sent straight for approval. */
+function advSave_(user, p) {
+  const amount = Math.round((Number(p.amount) || 0) * 100) / 100;
+  if (amount <= 0) throw new Error('กรุณาใส่จำนวนเงิน / Please enter the amount');
+  if (!String(p.purpose || '').trim()) throw new Error('กรุณาใส่วัตถุประสงค์ / Please enter the purpose');
+  const dept = String(p.department || '').trim();
+  if (departments_().indexOf(dept) === -1) throw new Error('กรุณาเลือกแผนก / Please choose a department');
+  const cfg = getConfig_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const r = {
+      adv_no: nextAdvNo_(), created_at: now_(), requester_email: user.email, requester_name: user.name,
+      department: dept, job_id: String(p.job_id || '').trim(), purpose: String(p.purpose).trim(), needed_by: p.needed_by || '',
+      amount: amount, spent: 0, balance: amount, pay_slips: '[]', updated_at: now_(),
+      status: has_(user, 'lead') ? STATUS.PENDING_MGR : STATUS.PENDING_LEAD,
+    };
+    writeRow_(advSheet_(ADV.MAIN), null, r);
+    log_(r.adv_no, user.email, 'ขอเบิกเงินทดรอง', '', r.status, fmtMoney_(amount));
+    advNotify_(r, 'submitted');
+    rebuildAdvStatement_();
+    return { adv_no: r.adv_no, status: r.status };
+  } finally { lock.releaseLock(); }
+}
+
+function advAct_(user, p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const r = findAdv_(p.adv_no);
+    const allowed = canAdvAct_(user, r);
+    if (allowed.indexOf(p.action) === -1) throw new Error('ไม่สามารถทำรายการนี้ได้ / Action not allowed (' + stBi_(r.status) + ')');
+    const from = r.status, cfg = getConfig_();
+    let label = '', event = '';
+    if (p.action === 'approve') {
+      if (r.status === STATUS.PENDING_LEAD) {
+        r.lead_email = user.email; r.lead_at = now_();
+        if (Number(r.amount) >= cfg.THRESHOLD && !has_(user, 'manager')) { r.status = STATUS.PENDING_MGR; event = 'submitted'; }
+        else { r.status = 'approved'; event = 'approved'; }
+      } else { r.manager_email = user.email; r.manager_at = now_(); r.status = 'approved'; event = 'approved'; }
+      label = 'อนุมัติ';
+    } else if (p.action === 'reject') {
+      if (!String(p.note || '').trim()) throw new Error('กรุณาระบุเหตุผล / Please give a reason');
+      r.status = STATUS.REJECTED; r.note = p.note; label = 'ไม่อนุมัติ'; event = 'rejected';
+    } else if (p.action === 'cancel') {
+      r.status = STATUS.CANCELLED; label = 'ยกเลิก';
+    } else if (p.action === 'pay') {
+      const slips = parseList_(r.pay_slips).concat((p.files || []).map(function (f) {
+        return saveAttachment_(r.adv_no, { name: 'PAY_' + f.name, mimeType: f.mimeType, data: f.data });
+      }));
+      r.pay_slips = JSON.stringify(slips);
+      r.paid_by = user.email; r.paid_at = now_(); r.status = 'paid'; label = 'จ่ายเงินทดรอง'; event = 'paid';
+    } else if (p.action === 'submitClear') {
+      if (!advItems_(r.adv_no).length) throw new Error('กรุณาบันทึกค่าใช้จ่ายอย่างน้อย 1 รายการ / Add at least one expense');
+      r.status = 'clearing'; r.submitted_at = now_(); label = 'ส่งเคลียร์เงินทดรอง'; event = 'clearing';
+    } else if (p.action === 'clear') {
+      r.status = 'cleared'; r.cleared_by = user.email; r.cleared_at = now_(); r.note = p.note || r.note || '';
+      label = 'เคลียร์แล้ว'; event = 'cleared';
+    } else if (p.action === 'return') {
+      if (!String(p.note || '').trim()) throw new Error('กรุณาระบุสิ่งที่ต้องแก้ / Please say what to fix');
+      r.status = 'paid'; r.note = p.note; label = 'ตีกลับให้แก้ไข'; event = 'returned';
+    }
+    r.updated_at = now_();
+    writeRow_(advSheet_(ADV.MAIN), r._row, r);
+    log_(r.adv_no, user.email, label, from, r.status, p.note || '');
+    if (event) advNotify_(r, event, p.note);
+    rebuildAdvStatement_();
+    return { adv_no: r.adv_no, status: r.status };
+  } finally { lock.releaseLock(); }
+}
+
+/** Add or remove one expense line (with receipt photos) while the advance is being spent. */
+function advItem_(user, p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const r = findAdv_(p.adv_no);
+    if (canAdvAct_(user, r).indexOf('addItem') === -1) throw new Error('บันทึกค่าใช้จ่ายได้เฉพาะผู้เบิก หลังได้รับเงินแล้ว / Only the requester can add expenses after payment');
+    const sh = advSheet_(ADV.ITEMS);
+    if (p.removeLine) {
+      const row = advItems_(r.adv_no).filter(function (i) { return Number(i.line) === Number(p.removeLine); })[0];
+      if (row) sh.deleteRow(row._row);
+      log_(r.adv_no, user.email, 'ลบค่าใช้จ่าย', r.status, r.status, 'line ' + p.removeLine);
+    } else {
+      const amount = Math.round((Number(p.amount) || 0) * 100) / 100;
+      if (amount <= 0) throw new Error('กรุณาใส่จำนวนเงิน / Please enter the amount');
+      if (!String(p.description || '').trim()) throw new Error('กรุณาใส่รายละเอียด / Please enter a description');
+      const lines = advItems_(r.adv_no).map(function (i) { return Number(i.line); });
+      const receipts = (p.files || []).map(function (f) {
+        return saveAttachment_(r.adv_no, { name: 'RCPT_' + f.name, mimeType: f.mimeType, data: f.data });
+      });
+      writeRow_(sh, null, {
+        adv_no: r.adv_no, line: (lines.length ? Math.max.apply(null, lines) : 0) + 1, date: p.date || fmtDate_(new Date()),
+        description: String(p.description).trim(), category: p.category || '', amount: amount,
+        receipts: JSON.stringify(receipts), created_at: now_(),
+      });
+      log_(r.adv_no, user.email, 'บันทึกค่าใช้จ่าย', r.status, r.status, String(p.description).trim() + ' ' + fmtMoney_(amount));
+    }
+    const spent = advItems_(r.adv_no).reduce(function (s, i) { return s + Number(i.amount || 0); }, 0);
+    r.spent = Math.round(spent * 100) / 100;
+    r.balance = Math.round((Number(r.amount) - spent) * 100) / 100;
+    r.updated_at = now_();
+    writeRow_(advSheet_(ADV.MAIN), r._row, r);
+    rebuildAdvStatement_();
+    return { adv_no: r.adv_no, spent: r.spent, balance: r.balance };
+  } finally { lock.releaseLock(); }
+}
+
+/** One line per expense, plus a line for advances with no expenses yet. */
+function rebuildAdvStatement_() {
+  const advs = readTable_(advSheet_(ADV.MAIN)).filter(function (r) {
+    return ['paid', 'clearing', 'cleared', 'approved'].indexOf(r.status) !== -1;
+  });
+  const items = readTable_(advSheet_(ADV.ITEMS));
+  const head = ['เลขที่ใบเบิก / Advance No.', 'วันที่ขอ / Date', 'ผู้เบิก / Requester', 'แผนก / Department', 'Job ID',
+    'วัตถุประสงค์ / Purpose', 'ยอดเบิก / Advance', 'วันที่จ่าย / Expense date', 'รายละเอียด / Description',
+    'หมวด / Category', 'จำนวนเงิน / Amount', 'ใบเสร็จ / Receipt', 'ใช้ไปรวม / Spent', 'คงเหลือ / Balance', 'สถานะ / Status'];
+  const rows = [];
+  advs.sort(function (a, b) { return a.adv_no < b.adv_no ? 1 : -1; }).forEach(function (r) {
+    const its = items.filter(function (i) { return i.adv_no === r.adv_no; }).sort(function (a, b) { return a.line - b.line; });
+    const base = [r.adv_no, String(r.created_at).slice(0, 10), r.requester_name, r.department || '', String(r.job_id || ''), r.purpose, Number(r.amount)];
+    const tail = [Number(r.spent || 0), Number(r.balance || 0), stBi_(r.status)];
+    if (!its.length) rows.push(base.concat(['', '', '', '', '']).concat(tail));
+    its.forEach(function (i) {
+      const rc = parseList_(i.receipts).map(function (x) { return x.url; }).join('\n');
+      rows.push(base.concat([String(i.date).slice(0, 10), i.description, i.category, Number(i.amount), rc]).concat(tail));
+    });
+  });
+  writeReport_(advSheet_(ADV.STMT), head, rows, [7, 11, 13, 14]);
+}
+
+function advNotify_(r, event, note) {
+  const cfg = getConfig_();
+  if (!cfg.NOTIFY_EMAIL) return;
+  const users = getUsers_();
+  const byRole = function (role) { return users.filter(function (u) { return u.roles.indexOf(role) !== -1; }).map(function (u) { return u.email; }); };
+  const url = ScriptApp.getService().getUrl() || '';
+  const m = fmtMoney_(r.amount);
+  let to = [], th = '', en = '';
+  if (event === 'submitted') {
+    to = byRole(r.status === STATUS.PENDING_MGR ? 'manager' : 'lead').filter(function (e) { return e !== String(r.requester_email).toLowerCase(); });
+    th = esc_(r.requester_name) + ' ขอเบิกเงินทดรอง <b>' + m + ' บาท</b> (' + esc_(r.purpose) + ') รออนุมัติ';
+    en = esc_(r.requester_name) + ' requests a cash advance of <b>' + m + ' THB</b>, waiting for approval';
+  } else if (event === 'approved') {
+    to = [r.requester_email].concat(byRole('purchasing'));
+    th = 'อนุมัติเงินทดรอง ' + m + ' บาทแล้ว ฝ่ายจัดซื้อ/บัญชีโอนเงินและแนบสลิปได้เลย';
+    en = 'Advance of ' + m + ' THB approved. Purchasing/accounting can now pay and attach the slip';
+  } else if (event === 'rejected' || event === 'returned') {
+    to = [r.requester_email];
+    th = (event === 'rejected' ? 'ไม่อนุมัติเงินทดรอง' : 'ตีกลับให้แก้ไขการเคลียร์เงินทดรอง') + (note ? ': ' + esc_(note) : '');
+    en = (event === 'rejected' ? 'Advance rejected' : 'Clearance returned for fixes') + (note ? ': ' + esc_(note) : '');
+  } else if (event === 'paid') {
+    to = [r.requester_email];
+    th = 'โอนเงินทดรอง ' + m + ' บาทแล้ว ใช้จ่ายแล้วบันทึกค่าใช้จ่ายพร้อมใบเสร็จในแอป';
+    en = 'Your advance of ' + m + ' THB has been paid. Record each expense with its receipt in the app';
+  } else if (event === 'clearing') {
+    to = byRole('purchasing');
+    th = esc_(r.requester_name) + ' ส่งเคลียร์เงินทดรอง ใช้ไป ' + fmtMoney_(r.spent) + ' / คงเหลือ ' + fmtMoney_(r.balance) + ' บาท';
+    en = esc_(r.requester_name) + ' submitted the advance for clearance: spent ' + fmtMoney_(r.spent) + ', balance ' + fmtMoney_(r.balance) + ' THB';
+  } else if (event === 'cleared') {
+    to = [r.requester_email];
+    th = 'เคลียร์เงินทดรองเรียบร้อย ใช้ไป ' + fmtMoney_(r.spent) + ' / คงเหลือ ' + fmtMoney_(r.balance) + ' บาท';
+    en = 'Advance cleared: spent ' + fmtMoney_(r.spent) + ', balance ' + fmtMoney_(r.balance) + ' THB';
+  }
+  to = to.filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  if (!to.length) return;
+  try {
+    MailApp.sendEmail({
+      to: to.join(','), name: APP_NAME,
+      subject: '[' + APP_NAME + '] ' + r.adv_no + ' ' + stBi_(r.status),
+      htmlBody: '<div style="font-family:sans-serif;font-size:14px"><p>' + th + '<br><span style="color:#667">' + en + '</span></p>' +
+        (url ? '<p><a href="' + url + '" style="background:#2f5bea;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">เปิดแอป / Open ' + APP_NAME + '</a></p>' : '') + '</div>',
+    });
+  } catch (e) { console.warn('mail failed', e); }
 }
