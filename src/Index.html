@@ -294,7 +294,7 @@ const I18N = {
   th: {
     navAdv: 'เงินทดรอง', advTitle: 'เงินทดรอง (Advance)', advSub: 'เบิกเงินล่วงหน้า บันทึกค่าใช้จ่าย และเคลียร์ยอด', advNewBtn: 'ขอเบิก',
     advNewTitle: 'บันทึกเบิกเงินทดรอง', advPurpose: 'วัตถุประสงค์ *', advPurposePh: 'เช่น ค่าใช้จ่ายหน้างาน โครงการ ABC', advAmount: 'จำนวนเงินที่เบิก (บาท) *',
-    advFlow: 'ไม่ต้องรออนุมัติ ระบบส่งแจ้งเตือนถึงผู้ตรวจสอบทันที → บันทึกค่าใช้จ่ายพร้อมรูปสินค้า/อัปเดต และสลิปการจ่ายเงิน → ส่งเคลียร์ → ผู้ตรวจสอบยืนยัน', advSaveBtn: 'บันทึกและแจ้งผู้ตรวจสอบ', advNotified: 'บันทึกแล้ว ส่งแจ้งเตือนถึงผู้ตรวจสอบแล้ว', advPhotoLbl: '📷 รูปสินค้า / อัปเดตงาน', advSlipLbl: '🧾 สลิปการจ่ายเงิน', advPhoto: 'รูป', advSlip: 'สลิป',
+    advFlow: 'ไม่ต้องรออนุมัติ ระบบส่งแจ้งเตือนถึงผู้ตรวจสอบทันที → บันทึกค่าใช้จ่ายพร้อมรูปสินค้า/อัปเดต และสลิปการจ่ายเงิน → ส่งเคลียร์ → ผู้ตรวจสอบยืนยัน', advSaveBtn: 'บันทึกและแจ้งผู้ตรวจสอบ', advNotified: 'บันทึกแล้ว ส่งแจ้งเตือนถึงผู้ตรวจสอบแล้ว', advPhotoLbl: '📷 รูปสินค้า / อัปเดตงาน', advSlipLbl: '🧾 สลิปการจ่ายเงิน', advPhoto: 'รูป', advSlip: 'สลิป', advBillable: 'ออกบิลได้', advBillableQ: 'รายการนี้ออกบิล / ใบกำกับภาษีได้', advNoBill: 'ออกบิลไม่ได้',
     cancel: 'ยกเลิก', advEmpty: 'ยังไม่มีใบเบิกเงินทดรอง', advSpent: 'ใช้ไป', advBalance: 'คงเหลือ (ต้องคืน)', advOwe: 'ใช้เกิน (บริษัทต้องจ่ายเพิ่ม)',
     advAmountShort: 'ยอดเบิก', advPaidAt: 'โอนเงินเมื่อ', advPaySlip: 'สลิปโอนเงินทดรอง', advExpenses: 'รายการค่าใช้จ่าย', advDate: 'วันที่',
     advDesc: 'รายละเอียด', advReceipt: 'ใบเสร็จ', advNoExp: 'ยังไม่มีรายการค่าใช้จ่าย', advAddExp: 'บันทึกค่าใช้จ่าย', advCat: 'หมวด',
@@ -339,7 +339,7 @@ const I18N = {
   en: {
     navAdv: 'Advance', advTitle: 'Cash advance', advSub: 'Request an advance, record expenses and clear the balance', advNewBtn: 'Request',
     advNewTitle: 'Record a cash advance', advPurpose: 'Purpose *', advPurposePh: 'e.g. site expenses for project ABC', advAmount: 'Advance amount (THB) *',
-    advFlow: 'No approval needed: reviewers get a notice right away → record expenses with product/progress photos and payment slips → submit for clearance → reviewer confirms', advSaveBtn: 'Save and notify reviewers', advNotified: 'Saved, reviewers notified', advPhotoLbl: '📷 Product / progress photo', advSlipLbl: '🧾 Payment slip', advPhoto: 'Photo', advSlip: 'Slip',
+    advFlow: 'No approval needed: reviewers get a notice right away → record expenses with product/progress photos and payment slips → submit for clearance → reviewer confirms', advSaveBtn: 'Save and notify reviewers', advNotified: 'Saved, reviewers notified', advPhotoLbl: '📷 Product / progress photo', advSlipLbl: '🧾 Payment slip', advPhoto: 'Photo', advSlip: 'Slip', advBillable: 'Billable', advBillableQ: 'A bill / tax invoice can be issued for this item', advNoBill: 'No bill',
     cancel: 'Cancel', advEmpty: 'No cash advances yet', advSpent: 'Spent', advBalance: 'Balance (to return)', advOwe: 'Over-spent (company owes)',
     advAmountShort: 'Advance', advPaidAt: 'Paid at', advPaySlip: 'Advance transfer slip', advExpenses: 'Expenses', advDate: 'Date',
     advDesc: 'Description', advReceipt: 'Receipt', advNoExp: 'No expenses yet', advAddExp: 'Add an expense', advCat: 'Category',
@@ -761,7 +761,7 @@ async function openAdv(no) {
     ${a.pay_slips.length ? '<div class="small muted">' + t('advPaySlip') + '</div><div class="att">' + a.pay_slips.map(x => `<a href="${esc(x.url)}" target="_blank">🧾 ${esc(String(x.name).replace(/^PAY_/, ''))}</a>`).join('') + '</div>' : ''}
     ${paidish ? `<h2 style="margin-top:14px">${t('advExpenses')}</h2>
       ${a.items.length ? `<table class="items"><tr><th>${t('advDate')}</th><th>${t('advDesc')}</th><th class="n">${t('amount')}</th></tr>
-        ${a.items.map(i => `<tr><td>${esc(i.date)}</td><td>${esc(i.description)}<div class="small muted">${esc(i.category)}</div>
+        ${a.items.map(i => `<tr><td>${esc(i.date)}</td><td>${esc(i.description)}<div class="small muted">${esc(i.category)} · <span style="color:${i.billable ? 'var(--ok)' : 'var(--muted)'}">${i.billable ? '✓ ' + t('advBillable') : '✗ ' + t('advNoBill')}</span></div>
           ${i.photos.map((x, n) => `<a class="small" href="${esc(x.url)}" target="_blank">📷 ${t('advPhoto')} ${n + 1}</a> `).join('')}
           ${i.slips.map((x, n) => `<a class="small" href="${esc(x.url)}" target="_blank">🧾 ${t('advSlip')} ${n + 1}</a> `).join('')}
           ${i.receipts.map(x => `<a class="small" href="${esc(x.url)}" target="_blank">📎 ${t('advReceipt')}</a> `).join('')}
@@ -774,6 +774,7 @@ async function openAdv(no) {
         <div class="grow"><label>${t('amount')}</label><input id="e-amount" type="number" inputmode="decimal"></div></div>
       <label>${t('advCat')}</label><select id="e-cat">${a.categories.map(c => `<option>${esc(c)}</option>`).join('')}</select>
       <label>${t('advDesc')}</label><input id="e-desc">
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:600"><input id="e-bill" type="checkbox" style="width:20px;height:20px;margin:0"> ${t('advBillableQ')}</label>
       <label>${t('advPhotoLbl')}</label><input id="e-photos" type="file" accept="${ACCEPT_FILES}" multiple>
       <label>${t('advSlipLbl')}</label><input id="e-slips" type="file" accept="${ACCEPT_FILES}" multiple>
       <button class="btn primary block" style="margin-top:10px" onclick="advAddLine()">${t('advSaveExp')}</button>
@@ -809,7 +810,7 @@ async function advAddLine() {
     photos = await Promise.all([...$('e-photos').files].map(fileToB64));
     slips = await Promise.all([...$('e-slips').files].map(fileToB64));
   } catch (e) { return toast(e.message); }
-  await call('advItem', { adv_no: ADVCUR.adv_no, date: $('e-date').value, amount: $('e-amount').value, category: $('e-cat').value, description: $('e-desc').value, photos, slips });
+  await call('advItem', { adv_no: ADVCUR.adv_no, date: $('e-date').value, amount: $('e-amount').value, category: $('e-cat').value, description: $('e-desc').value, billable: $('e-bill').checked, photos, slips });
   toast(t('advExpSaved')); await openAdv(ADVCUR.adv_no); S.adv = await call('advList'); renderAdv();
 }
 let _lineArmed = 0;
