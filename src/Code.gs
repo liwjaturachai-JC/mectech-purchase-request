@@ -919,7 +919,7 @@ function exportXlsx_(withData) {
   return out;
 }
 
-// ================================================================ Cash advance (เงินทดรอง)
+// ================================================================ Cash advance (เงิน Advance)
 //
 // Flow (no approval step): the requester records the advance received → reviewers (purchasing/admin,
 // plus Config ADV_REVIEWERS emails) get a notice → the requester records each expense with a product/
@@ -1066,7 +1066,7 @@ function advSave_(user, p) {
       status: 'paid', paid_by: user.email, paid_at: now_(),
     };
     writeRow_(advSheet_(ADV.MAIN), null, r);
-    log_(r.adv_no, user.email, 'เปิดรายการเงินทดรอง (แจ้งผู้ตรวจสอบ)', '', r.status, fmtMoney_(amount));
+    log_(r.adv_no, user.email, 'เปิดรายการเงิน Advance (แจ้งผู้ตรวจสอบ)', '', r.status, fmtMoney_(amount));
     advNotify_(r, 'opened');
     rebuildAdvStatement_();
     return { adv_no: r.adv_no, status: r.status };
@@ -1099,10 +1099,10 @@ function advAct_(user, p) {
         return saveAttachment_(r.adv_no, { name: 'PAY_' + f.name, mimeType: f.mimeType, data: f.data });
       }));
       r.pay_slips = JSON.stringify(slips);
-      r.paid_by = user.email; r.paid_at = now_(); r.status = 'paid'; label = 'จ่ายเงินทดรอง'; event = 'paid';
+      r.paid_by = user.email; r.paid_at = now_(); r.status = 'paid'; label = 'จ่ายเงิน Advance'; event = 'paid';
     } else if (p.action === 'submitClear') {
       if (!advItems_(r.adv_no).length) throw new Error('กรุณาบันทึกค่าใช้จ่ายอย่างน้อย 1 รายการ / Add at least one expense');
-      r.status = 'clearing'; r.submitted_at = now_(); label = 'ส่งเคลียร์เงินทดรอง'; event = 'clearing';
+      r.status = 'clearing'; r.submitted_at = now_(); label = 'ส่งเคลียร์เงิน Advance'; event = 'clearing';
     } else if (p.action === 'clear') {
       r.status = 'cleared'; r.cleared_by = user.email; r.cleared_at = now_(); r.note = p.note || r.note || '';
       label = 'เคลียร์แล้ว'; event = 'cleared';
@@ -1212,7 +1212,7 @@ function advNotify_(r, event, note, line) {
   if (event === 'opened') {
     to = advReviewers_(users, cfg).filter(function (e) { return e !== me; });
     th = 'แจ้งเพื่อทราบ: ' + esc_(r.requester_name) + ' (' + esc_(r.department || '') + (r.job_id ? ' / Job ' + esc_(r.job_id) : '') +
-      ') เบิกเงินทดรอง <b>' + m + ' บาท</b> สำหรับ ' + esc_(r.purpose);
+      ') เบิกเงิน Advance <b>' + m + ' บาท</b> สำหรับ ' + esc_(r.purpose);
     en = 'Notice: ' + esc_(r.requester_name) + ' took a cash advance of <b>' + m + ' THB</b> for ' + esc_(r.purpose);
   } else if (event === 'expense') {
     to = advReviewers_(users, cfg).filter(function (e) { return e !== me; });
@@ -1222,27 +1222,27 @@ function advNotify_(r, event, note, line) {
       ' THB. Spent ' + fmtMoney_(r.spent) + ', balance ' + fmtMoney_(r.balance) + ' THB';
   } else if (event === 'submitted') {
     to = byRole(r.status === STATUS.PENDING_MGR ? 'manager' : 'lead').filter(function (e) { return e !== String(r.requester_email).toLowerCase(); });
-    th = esc_(r.requester_name) + ' ขอเบิกเงินทดรอง <b>' + m + ' บาท</b> (' + esc_(r.purpose) + ') รออนุมัติ';
+    th = esc_(r.requester_name) + ' ขอเบิกเงิน Advance <b>' + m + ' บาท</b> (' + esc_(r.purpose) + ') รออนุมัติ';
     en = esc_(r.requester_name) + ' requests a cash advance of <b>' + m + ' THB</b>, waiting for approval';
   } else if (event === 'approved') {
     to = [r.requester_email].concat(byRole('purchasing'));
-    th = 'อนุมัติเงินทดรอง ' + m + ' บาทแล้ว ฝ่ายจัดซื้อ/บัญชีโอนเงินและแนบสลิปได้เลย';
+    th = 'อนุมัติเงิน Advance ' + m + ' บาทแล้ว ฝ่ายจัดซื้อ/บัญชีโอนเงินและแนบสลิปได้เลย';
     en = 'Advance of ' + m + ' THB approved. Purchasing/accounting can now pay and attach the slip';
   } else if (event === 'rejected' || event === 'returned') {
     to = [r.requester_email];
-    th = (event === 'rejected' ? 'ไม่อนุมัติเงินทดรอง' : 'ตีกลับให้แก้ไขการเคลียร์เงินทดรอง') + (note ? ': ' + esc_(note) : '');
+    th = (event === 'rejected' ? 'ไม่อนุมัติเงิน Advance' : 'ตีกลับให้แก้ไขการเคลียร์เงิน Advance') + (note ? ': ' + esc_(note) : '');
     en = (event === 'rejected' ? 'Advance rejected' : 'Clearance returned for fixes') + (note ? ': ' + esc_(note) : '');
   } else if (event === 'paid') {
     to = [r.requester_email];
-    th = 'โอนเงินทดรอง ' + m + ' บาทแล้ว ใช้จ่ายแล้วบันทึกค่าใช้จ่ายพร้อมใบเสร็จในแอป';
+    th = 'โอนเงิน Advance ' + m + ' บาทแล้ว ใช้จ่ายแล้วบันทึกค่าใช้จ่ายพร้อมใบเสร็จในแอป';
     en = 'Your advance of ' + m + ' THB has been paid. Record each expense with its receipt in the app';
   } else if (event === 'clearing') {
     to = advReviewers_(users, cfg).filter(function (e) { return e !== me; });
-    th = esc_(r.requester_name) + ' ส่งเคลียร์เงินทดรอง ใช้ไป ' + fmtMoney_(r.spent) + ' / คงเหลือ ' + fmtMoney_(r.balance) + ' บาท';
+    th = esc_(r.requester_name) + ' ส่งเคลียร์เงิน Advance ใช้ไป ' + fmtMoney_(r.spent) + ' / คงเหลือ ' + fmtMoney_(r.balance) + ' บาท';
     en = esc_(r.requester_name) + ' submitted the advance for clearance: spent ' + fmtMoney_(r.spent) + ', balance ' + fmtMoney_(r.balance) + ' THB';
   } else if (event === 'cleared') {
     to = [r.requester_email];
-    th = 'เคลียร์เงินทดรองเรียบร้อย ใช้ไป ' + fmtMoney_(r.spent) + ' / คงเหลือ ' + fmtMoney_(r.balance) + ' บาท';
+    th = 'เคลียร์เงิน Advanceเรียบร้อย ใช้ไป ' + fmtMoney_(r.spent) + ' / คงเหลือ ' + fmtMoney_(r.balance) + ' บาท';
     en = 'Advance cleared: spent ' + fmtMoney_(r.spent) + ', balance ' + fmtMoney_(r.balance) + ' THB';
   }
   to = to.filter(function (x, i, a) { return x && a.indexOf(x) === i; });
@@ -1250,7 +1250,7 @@ function advNotify_(r, event, note, line) {
   try {
     MailApp.sendEmail({
       to: to.join(','), name: APP_NAME,
-      subject: '[' + APP_NAME + '] ' + r.adv_no + ' ' + (event === 'opened' ? 'แจ้งเบิกเงินทดรอง / Advance notice'
+      subject: '[' + APP_NAME + '] ' + r.adv_no + ' ' + (event === 'opened' ? 'แจ้งเบิกเงิน Advance / Advance notice'
         : event === 'expense' ? 'อัปเดตค่าใช้จ่าย / Expense update' : stBi_(r.status)),
       htmlBody: '<div style="font-family:sans-serif;font-size:14px"><p>' + th + '<br><span style="color:#667">' + en + '</span></p>' +
         (url ? '<p><a href="' + url + '" style="background:#2f5bea;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">เปิดแอป / Open ' + APP_NAME + '</a></p>' : '') + '</div>',

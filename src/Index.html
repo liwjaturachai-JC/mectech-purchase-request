@@ -292,14 +292,14 @@ const S = { token: localStorage.getItem('pr_token') || '', data: null, view: 'ho
 const $ = id => document.getElementById(id);
 const I18N = {
   th: {
-    navAdv: 'เงินทดรอง', advTitle: 'เงินทดรอง (Advance)', advSub: 'เบิกเงินล่วงหน้า บันทึกค่าใช้จ่าย และเคลียร์ยอด', advNewBtn: 'ขอเบิก',
-    advNewTitle: 'บันทึกเบิกเงินทดรอง', advPurpose: 'วัตถุประสงค์ *', advPurposePh: 'เช่น ค่าใช้จ่ายหน้างาน โครงการ ABC', advAmount: 'จำนวนเงินที่เบิก (บาท) *',
+    navAdv: 'เงิน Advance', advTitle: 'เงิน Advance', advSub: 'เบิกเงินล่วงหน้า บันทึกค่าใช้จ่าย และเคลียร์ยอด', advNewBtn: 'ขอเบิก',
+    advNewTitle: 'บันทึกเบิกเงิน Advance', advPurpose: 'วัตถุประสงค์ *', advPurposePh: 'เช่น ค่าใช้จ่ายหน้างาน โครงการ ABC', advAmount: 'จำนวนเงินที่เบิก (บาท) *',
     advFlow: 'ไม่ต้องรออนุมัติ ระบบส่งแจ้งเตือนถึงผู้ตรวจสอบทันที → บันทึกค่าใช้จ่ายพร้อมรูปสินค้า/อัปเดต และสลิปการจ่ายเงิน → ส่งเคลียร์ → ผู้ตรวจสอบยืนยัน', advSaveBtn: 'บันทึกและแจ้งผู้ตรวจสอบ', advNotified: 'บันทึกแล้ว ส่งแจ้งเตือนถึงผู้ตรวจสอบแล้ว', advPhotoLbl: '📷 รูปสินค้า / อัปเดตงาน', advSlipLbl: '🧾 สลิปการจ่ายเงิน', advPhoto: 'รูป', advSlip: 'สลิป', advBillable: 'ออกบิลได้', advBillableQ: 'รายการนี้ออกบิล / ใบกำกับภาษีได้', advNoBill: 'ออกบิลไม่ได้',
-    cancel: 'ยกเลิก', advEmpty: 'ยังไม่มีใบเบิกเงินทดรอง', advSpent: 'ใช้ไป', advBalance: 'คงเหลือ (ต้องคืน)', advOwe: 'ใช้เกิน (บริษัทต้องจ่ายเพิ่ม)',
-    advAmountShort: 'ยอดเบิก', advPaidAt: 'โอนเงินเมื่อ', advPaySlip: 'สลิปโอนเงินทดรอง', advExpenses: 'รายการค่าใช้จ่าย', advDate: 'วันที่',
+    cancel: 'ยกเลิก', advEmpty: 'ยังไม่มีใบเบิกเงิน Advance', advSpent: 'ใช้ไป', advBalance: 'คงเหลือ (ต้องคืน)', advOwe: 'ใช้เกิน (บริษัทต้องจ่ายเพิ่ม)',
+    advAmountShort: 'ยอดเบิก', advPaidAt: 'โอนเงินเมื่อ', advPaySlip: 'สลิปโอนเงิน Advance', advExpenses: 'รายการค่าใช้จ่าย', advDate: 'วันที่',
     advDesc: 'รายละเอียด', advReceipt: 'ใบเสร็จ', advNoExp: 'ยังไม่มีรายการค่าใช้จ่าย', advAddExp: 'บันทึกค่าใช้จ่าย', advCat: 'หมวด',
-    advReceiptLbl: 'รูปใบเสร็จ / บิล', advSaveExp: 'บันทึกรายการ', advPayTitle: 'โอนเงินทดรอง', advPayBtn: 'ยืนยันโอนเงินแล้ว',
-    advSubmitClear: 'ส่งเคลียร์เงินทดรอง', advReturn: 'ตีกลับให้แก้', advClearBtn: 'ยืนยันเคลียร์แล้ว', advExpSaved: 'บันทึกค่าใช้จ่ายแล้ว',
+    advReceiptLbl: 'รูปใบเสร็จ / บิล', advSaveExp: 'บันทึกรายการ', advPayTitle: 'โอนเงิน Advance', advPayBtn: 'ยืนยันโอนเงินแล้ว',
+    advSubmitClear: 'ส่งเคลียร์เงิน Advance', advReturn: 'ตีกลับให้แก้', advClearBtn: 'ยืนยันเคลียร์แล้ว', advExpSaved: 'บันทึกค่าใช้จ่ายแล้ว',
     advDelConfirm: 'กดลบอีกครั้งเพื่อยืนยัน', st_paid: 'กำลังใช้จ่าย', st_clearing: 'รอตรวจเคลียร์', st_cleared: 'เคลียร์แล้ว',
     af_all: 'ทั้งหมด', af_queue: 'รอฉัน', af_mine: 'ของฉัน', af_active: 'ยังไม่เคลียร์', af_cleared: 'เคลียร์แล้ว',
     iItemPick: '— เลือกสินค้า * —', iItemOtherOpt: 'อื่นๆ (พิมพ์เอง)', iItemOther: 'พิมพ์ชื่อสินค้า *',
