@@ -160,6 +160,21 @@ function doGet() {
 }
 
 /** Single entry point for the front end. Always returns {ok, data} or {ok:false, error}. */
+/** Attach the refreshed detail view so the page doesn't have to ask for it separately. */
+function withDetail_(data, getDetail) {
+  const out = (data && typeof data === 'object' && !Array.isArray(data)) ? data : { result: data };
+  out.detail = getDetail(out);
+  return out;
+}
+
+/** A change plus the refreshed home data, so the page needs one round trip instead of two. */
+function okBoot_(user, data) {
+  resetMemo_();
+  const out = (data && typeof data === 'object' && !Array.isArray(data)) ? data : { result: data };
+  out.boot = bootstrap_(user);
+  return ok_(out);
+}
+
 function api(action, payload, token) {
   try {
     payload = payload || {};
@@ -170,15 +185,15 @@ function api(action, payload, token) {
     switch (action) {
       case 'bootstrap': return ok_(bootstrap_(user));
       case 'get': return ok_(getRequest_(user, payload.pr_no));
-      case 'save': return ok_(saveRequest_(user, payload));
-      case 'act': return ok_(act_(user, payload));
-      case 'slip': return ok_(saveSlips_(user, payload));
+      case 'save': return okBoot_(user, saveRequest_(user, payload));
+      case 'act': return okBoot_(user, act_(user, payload));
+      case 'slip': return okBoot_(user, withDetail_(saveSlips_(user, payload), function () { return getRequest_(user, payload.pr_no); }));
       case 'advList': return ok_(advList_(user));
       case 'advGet': return ok_(advGet_(user, payload.adv_no));
-      case 'advSave': return ok_(advSave_(user, payload));
-      case 'advAct': return ok_(advAct_(user, payload));
-      case 'advItem': return ok_(advItem_(user, payload));
-      case 'member': return ok_(decideMember_(user, payload));
+      case 'advSave': return okBoot_(user, withDetail_(advSave_(user, payload), function (r) { return advGet_(user, r.adv_no); }));
+      case 'advAct': return okBoot_(user, advAct_(user, payload));
+      case 'advItem': return okBoot_(user, withDetail_(advItem_(user, payload), function () { return advGet_(user, payload.adv_no); }));
+      case 'member': return okBoot_(user, decideMember_(user, payload));
       case 'exportXlsx':
         if (!canSeeAll_(user)) throw new Error('ไม่มีสิทธิ์ดาวน์โหลด / Not allowed to download');
         return ok_(exportXlsx_(true));
@@ -257,6 +272,35 @@ function setup() {
 
 function dailyExport() { exportXlsx_(); }
 
+// The Statement / Monthly Summary / Advance Statement tabs used to be rebuilt inside every save, which
+// was the slowest part of each tap. Now a save only sets a flag, and a 1-minute trigger rebuilds the
+// tabs in the background, so the Sheet catches up within about a minute.
+function markReportsDirty_() {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('REPORTS_DIRTY', String(Date.now()));
+  if (props.getProperty('FLUSH_TRIGGER') !== '1') {
+    try {
+      ScriptApp.getProjectTriggers().forEach(function (t) {
+        if (t.getHandlerFunction() === 'flushReports') ScriptApp.deleteTrigger(t);
+      });
+      ScriptApp.newTrigger('flushReports').timeBased().everyMinutes(1).create();
+      props.setProperty('FLUSH_TRIGGER', '1');
+    } catch (e) { // no trigger permission: fall back to rebuilding now
+      console.warn('trigger failed, rebuilding inline', e);
+      flushReports(true);
+    }
+  }
+}
+
+/** Trigger handler (and manual run): rebuild the report tabs if something changed. */
+function flushReports(force) {
+  const props = PropertiesService.getScriptProperties();
+  if (force !== true && !props.getProperty('REPORTS_DIRTY')) return;
+  props.deleteProperty('REPORTS_DIRTY');
+  rebuildReports_();
+  rebuildAdvStatement_();
+}
+
 function findOrCreateFolder_(parent, name) {
   const it = parent.getFoldersByName(name);
   return it.hasNext() ? it.next() : parent.createFolder(name);
@@ -264,13 +308,22 @@ function findOrCreateFolder_(parent, name) {
 
 // ---------------------------------------------------------------- sheet helpers
 
+// Per-execution memo. Every google.script.run call is a fresh execution, so this never goes stale
+// across requests; within one request it saves re-opening the spreadsheet and re-reading
+// Users/Config, which were each read 3+ times per save.
+const MEMO_ = { sheets: {} };
+function resetMemo_() { delete MEMO_.users; delete MEMO_.config; }
+
 function ss_() {
+  if (MEMO_.ss) return MEMO_.ss;
   const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
   if (!id) throw new Error('ยังไม่ได้รัน setup() / Run setup() in the Apps Script editor first');
-  return SpreadsheetApp.openById(id);
+  return (MEMO_.ss = SpreadsheetApp.openById(id));
 }
 
-function sheet_(name) { return ss_().getSheetByName(name); }
+function sheet_(name) {
+  return MEMO_.sheets[name] || (MEMO_.sheets[name] = ss_().getSheetByName(name));
+}
 
 function readTable_(sh) {
   const values = sh.getDataRange().getValues();
@@ -290,7 +343,8 @@ function writeRow_(sh, rowNum, obj) {
 }
 
 function getConfig_() {
-  const cfg = {};
+  if (MEMO_.config) return MEMO_.config;
+  const cfg = MEMO_.config = {};
   readTable_(sheet_(SH.CONFIG)).forEach(function (r) { cfg[r.key] = r.value; });
   cfg.THRESHOLD = Number(cfg.THRESHOLD) || 5000;
   cfg.NOTIFY_EMAIL = String(cfg.NOTIFY_EMAIL).toUpperCase() === 'TRUE';
@@ -299,6 +353,7 @@ function getConfig_() {
 }
 
 function setConfig_(key, value) {
+  resetMemo_();
   const sh = sheet_(SH.CONFIG);
   const rows = readTable_(sh);
   const r = rows.filter(function (x) { return x.key === key; })[0];
@@ -316,7 +371,8 @@ function now_() { return fmtDate_(new Date(), true); }
 // ---------------------------------------------------------------- auth
 
 function getUsers_() {
-  return readTable_(sheet_(SH.USERS))
+  if (MEMO_.users) return MEMO_.users;
+  return MEMO_.users = readTable_(sheet_(SH.USERS))
     .filter(function (u) {
       const a = String(u.active).trim().toUpperCase();
       return a !== 'FALSE' && a !== 'PENDING' && u.email;
@@ -362,6 +418,7 @@ function currentUser_(token) {
  * A user switched off (active = FALSE) is never re-added.
  */
 function autoRegister_(email) {
+  resetMemo_();
   email = String(email).trim().toLowerCase();
   const sh = sheet_(SH.USERS);
   const all = readTable_(sh).map(function (r) { return String(r.email).trim().toLowerCase(); });
@@ -379,6 +436,7 @@ function autoRegister_(email) {
  * and nobody can log in with it until an admin changes it to TRUE in the Users tab.
  */
 function register_(p) {
+  resetMemo_();
   const email = String(p.email || '').trim().toLowerCase();
   const name = String(p.name || '').trim();
   const pin = String(p.pin || '').trim();
@@ -463,6 +521,7 @@ function bootstrap_(user) {
     requests: reqs,
     stats: stats,
     advQueue: advQueueCount_(user),
+    advances: advList_(user),
     pendingUsers: has_(user, 'admin') ? pendingUsers_() : [],
     members: has_(user, 'admin') ? getUsers_().map(publicUser_) : [],
   };
@@ -478,6 +537,7 @@ const MEMBER_ROLES = ['requester', 'lead', 'manager', 'purchasing', 'admin'];
 
 /** Admin approves or rejects a self sign-up from inside the app. */
 function decideMember_(user, p) {
+  resetMemo_();
   if (!has_(user, 'admin')) throw new Error('เฉพาะแอดมิน / Admins only');
   const email = String(p.email || '').trim().toLowerCase();
   const role = MEMBER_ROLES.indexOf(p.role) !== -1 ? p.role : 'requester';
@@ -679,7 +739,7 @@ function saveRequest_(user, p) {
     replaceItems_(rec.pr_no, items);
     log_(rec.pr_no, user.email, action, fromStatus, rec.status, '');
     if (p.submit) notify_(rec, 'submitted');
-    rebuildReports_();
+    markReportsDirty_();
     return { pr_no: rec.pr_no, status: rec.status };
   } finally {
     lock.releaseLock();
@@ -784,7 +844,7 @@ function act_(user, p) {
     writeRow_(sheet_(SH.REQ), r._row, r);
     log_(r.pr_no, user.email, label, from, r.status, p.note || p.po_no || '');
     if (event) notify_(r, event, p.note);
-    rebuildReports_();
+    markReportsDirty_();
     return { pr_no: r.pr_no, status: r.status };
   } finally {
     try { lock.releaseLock(); } catch (e) { /* already released */ }
@@ -904,6 +964,8 @@ function writeReport_(sh, head, rows, moneyCols) {
 
 /** Saves the whole Sheet as .xlsx into the "Excel Statements" folder (one file per month, overwritten daily). */
 function exportXlsx_(withData) {
+  flushReports();
+  SpreadsheetApp.flush();
   const ss = ss_();
   const cfg = getConfig_();
   const url = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx';
@@ -937,6 +999,8 @@ const ADV_CATEGORIES = ['ค่าเดินทาง / Travel', 'ค่าน
   'วัสดุอุปกรณ์ / Materials', 'ค่าขนส่ง / Freight', 'ค่าบริการ / Services', 'อื่นๆ / Other'];
 
 function advSheet_(name) {
+  const key = 'adv:' + name;
+  if (MEMO_.sheets[key]) return MEMO_.sheets[key];
   const ss = ss_();
   let sh = ss.getSheetByName(name);
   if (!sh) {
@@ -951,7 +1015,7 @@ function advSheet_(name) {
       if (head.indexOf(h) === -1) { head.push(h); sh.getRange(1, head.length).setValue(h).setFontWeight('bold'); }
     });
   }
-  return sh;
+  return (MEMO_.sheets[key] = sh);
 }
 
 function nextAdvNo_() {
@@ -1019,8 +1083,6 @@ function advQueueCount_(user) {
 }
 
 function advList_(user) {
-  advSheet_(ADV.ITEMS);
-  if (!ss_().getSheetByName(ADV.STMT)) rebuildAdvStatement_();
   return readTable_(advSheet_(ADV.MAIN))
     .filter(function (r) { return canSeeAll_(user) || String(r.requester_email).toLowerCase() === user.email; })
     .map(function (r) { const o = slimAdv_(r); o.actions = canAdvAct_(user, r); return o; })
@@ -1068,7 +1130,7 @@ function advSave_(user, p) {
     writeRow_(advSheet_(ADV.MAIN), null, r);
     log_(r.adv_no, user.email, 'เปิดรายการเงิน Advance (แจ้งผู้ตรวจสอบ)', '', r.status, fmtMoney_(amount));
     advNotify_(r, 'opened');
-    rebuildAdvStatement_();
+    markReportsDirty_();
     return { adv_no: r.adv_no, status: r.status };
   } finally { lock.releaseLock(); }
 }
@@ -1114,7 +1176,7 @@ function advAct_(user, p) {
     writeRow_(advSheet_(ADV.MAIN), r._row, r);
     log_(r.adv_no, user.email, label, from, r.status, p.note || '');
     if (event) advNotify_(r, event, p.note);
-    rebuildAdvStatement_();
+    markReportsDirty_();
     return { adv_no: r.adv_no, status: r.status };
   } finally { lock.releaseLock(); }
 }
@@ -1158,7 +1220,7 @@ function advItem_(user, p) {
     r.updated_at = now_();
     writeRow_(advSheet_(ADV.MAIN), r._row, r);
     if (newLine) advNotify_(r, 'expense', '', newLine);
-    rebuildAdvStatement_();
+    markReportsDirty_();
     return { adv_no: r.adv_no, spent: r.spent, balance: r.balance };
   } finally { lock.releaseLock(); }
 }

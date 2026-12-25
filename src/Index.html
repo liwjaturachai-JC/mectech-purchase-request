@@ -399,17 +399,22 @@ function toggleLang() {
 const money = n => Number(n || 0).toLocaleString(LANG === 'th' ? 'th-TH' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function call(action, payload) {
+// quiet: refresh in the background without the full-screen spinner (data is already on screen)
+function call(action, payload, opts) {
+  const quiet = opts && opts.quiet;
   return new Promise((resolve, reject) => {
-    $('loading').style.display = 'flex';
+    if (!quiet) $('loading').style.display = 'flex';
     google.script.run
       .withSuccessHandler(res => {
-        $('loading').style.display = 'none';
-        if (res && res.ok) return resolve(res.data);
-        if (res && res.error === 'AUTH') { showLogin(); return reject(new Error(res.message)); }
+        if (!quiet) $('loading').style.display = 'none';
+        if (res && res.ok) {
+          if (res.data && res.data.boot) { S._boot = res.data.boot; delete res.data.boot; }
+          return resolve(res.data);
+        }
+        if (res && res.error === 'AUTH') { try { localStorage.removeItem('pr_boot'); } catch (e) {} showLogin(); return reject(new Error(res.message)); }
         toast((res && res.message) || t('error')); reject(new Error(res && res.message));
       })
-      .withFailureHandler(err => { $('loading').style.display = 'none'; toast(err.message || String(err)); reject(err); })
+      .withFailureHandler(err => { if (!quiet) $('loading').style.display = 'none'; toast(err.message || String(err)); reject(err); })
       .api(action, payload || {}, S.token);
   });
 }
@@ -457,9 +462,19 @@ async function doLogin() {
   await load();
 }
 
+// Changes come back with fresh home data (S._boot), so after a save no second request is needed.
 async function load() {
-  S.data = await call('bootstrap');
-  const d = S.data;
+  let d = S._boot;
+  S._boot = null;
+  if (!d) d = await call('bootstrap', {}, { quiet: !!S.data });
+  applyBoot(d, true);
+}
+function applyBoot(d, fresh) {
+  S.data = d;
+  if (fresh) {
+    S.dataAt = Date.now();
+    try { localStorage.setItem('pr_boot', JSON.stringify(d)); } catch (e) { /* storage full: skip */ }
+  }
   $('appTitle').textContent = d.company + ' PR';
   $('who').innerHTML = '<div class="avatar" title="' + esc(d.user.name + ' · ' + d.user.roles.join(', ')) + '">' + esc(String(d.user.name || '?').trim().charAt(0).toUpperCase()) + '</div>';
   $('helloName').textContent = d.user.name;
@@ -631,8 +646,8 @@ async function save(submit) {
 
 // ---------- detail
 let CUR = null;
-async function openDetail(prNo) {
-  const p = CUR = await call('get', { pr_no: prNo });
+async function openDetail(prNo, preloaded) {
+  const p = CUR = preloaded || await call('get', { pr_no: prNo });
   const label = t('st_' + p.status);
   const a = p.actions;
   $('detailBody').innerHTML = `
@@ -679,15 +694,15 @@ async function uploadSlips() {
   let files;
   try { files = await Promise.all([...$('s-files').files].map(fileToB64)); } catch (e) { return toast(e.message); }
   if (!files.length) return toast(t('slipPick'));
-  await call('slip', { pr_no: CUR.pr_no, files });
-  toast(t('slipSaved')); await openDetail(CUR.pr_no);
+  const r = await call('slip', { pr_no: CUR.pr_no, files });
+  toast(t('slipSaved')); await openDetail(CUR.pr_no, r.detail); load();
 }
 let _slipArmed = '';
 async function removeSlip(id) {
   if (_slipArmed !== id) { _slipArmed = id; return toast(t('slipConfirmDel')); }
   _slipArmed = '';
-  await call('slip', { pr_no: CUR.pr_no, remove: [id] });
-  toast(t('slipRemoved')); await openDetail(CUR.pr_no);
+  const r = await call('slip', { pr_no: CUR.pr_no, remove: [id] });
+  toast(t('slipRemoved')); await openDetail(CUR.pr_no, r.detail); load();
 }
 function closeDetail() { $('detail').classList.remove('open'); }
 function editCur() { closeDetail(); newForm(CUR); }
@@ -710,8 +725,12 @@ const ADV_FILTERS = ['all', 'queue', 'mine', 'active', 'cleared'];
 async function advGo() {
   S.view = 'adv'; showOnly('v-adv'); $('fab').classList.add('hide');
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === 'adv'));
-  S.adv = await call('advList');
-  renderAdv();
+  // show what we have right away, then refresh quietly unless the data is only seconds old
+  if (S.data && S.data.advances) { S.adv = S.data.advances; renderAdv(); }
+  if (S.data && S.data.advances && Date.now() - (S.dataAt || 0) < 15000) return;
+  S.adv = await call('advList', {}, { quiet: !!(S.data && S.data.advances) });
+  if (S.data) S.data.advances = S.adv;
+  if (S.view === 'adv') renderAdv();
 }
 function renderAdv() {
   $('advChips').innerHTML = ADV_FILTERS.map(k => `<span class="chip ${S.advFilter === k ? 'on' : ''}" onclick="S.advFilter='${k}';renderAdv()">${t('af_' + k)}</span>`).join('');
@@ -739,11 +758,11 @@ function advNew() {
 async function advSubmit() {
   const r = await call('advSave', { department: $('a-dept').value, job_id: $('a-job').value, purpose: $('a-purpose').value, amount: $('a-amount').value, needed_by: $('a-needed').value });
   toast(r.adv_no + ': ' + t('advNotified'));
-  await load(); await advGo(); openAdv(r.adv_no);
+  await load(); await advGo(); openAdv(r.adv_no, r.detail);
 }
 let ADVCUR = null;
-async function openAdv(no) {
-  const a = ADVCUR = await call('advGet', { adv_no: no });
+async function openAdv(no, preloaded) {
+  const a = ADVCUR = preloaded || await call('advGet', { adv_no: no });
   const act = a.actions, paidish = ['paid', 'clearing', 'cleared'].includes(a.status);
   $('detailBody').innerHTML = `
     <div class="row"><div class="grow"><div class="small muted">${esc(a.adv_no)} · ${t('advTitle')}</div><h2 style="margin:2px 0">${esc(a.purpose)}</h2></div>
@@ -810,15 +829,16 @@ async function advAddLine() {
     photos = await Promise.all([...$('e-photos').files].map(fileToB64));
     slips = await Promise.all([...$('e-slips').files].map(fileToB64));
   } catch (e) { return toast(e.message); }
-  await call('advItem', { adv_no: ADVCUR.adv_no, date: $('e-date').value, amount: $('e-amount').value, category: $('e-cat').value, description: $('e-desc').value, billable: $('e-bill').checked, photos, slips });
-  toast(t('advExpSaved')); await openAdv(ADVCUR.adv_no); S.adv = await call('advList'); renderAdv();
+  const ITEM_PAYLOAD = { adv_no: ADVCUR.adv_no, date: $('e-date').value, amount: $('e-amount').value, category: $('e-cat').value, description: $('e-desc').value, billable: $('e-bill').checked, photos, slips };
+  const r = await call('advItem', ITEM_PAYLOAD);
+  toast(t('advExpSaved')); await load(); await openAdv(ADVCUR.adv_no, r.detail); S.adv = S.data.advances; renderAdv();
 }
 let _lineArmed = 0;
 async function advDelLine(line) {
   if (_lineArmed !== line) { _lineArmed = line; return toast(t('advDelConfirm')); }
   _lineArmed = 0;
-  await call('advItem', { adv_no: ADVCUR.adv_no, removeLine: line });
-  await openAdv(ADVCUR.adv_no); S.adv = await call('advList'); renderAdv();
+  const r = await call('advItem', { adv_no: ADVCUR.adv_no, removeLine: line });
+  await load(); await openAdv(ADVCUR.adv_no, r.detail); S.adv = S.data.advances; renderAdv();
 }
 
 async function downloadXlsx() {
@@ -832,7 +852,13 @@ async function downloadXlsx() {
 }
 
 applyLang();
-load().catch(() => {});
+// Open instantly with the last data this device saw, then refresh from the server.
+(function start() {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem('pr_boot') || 'null'); } catch (e) { cached = null; }
+  if (cached && cached.user) { try { applyBoot(cached, false); } catch (e) { cached = null; } }
+  load().catch(() => {});
+})();
 </script>
 </body>
 </html>
